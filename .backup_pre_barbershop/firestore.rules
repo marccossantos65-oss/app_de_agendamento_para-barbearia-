@@ -1,0 +1,261 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    // Mirrors the trusted owner claims used by functions/src/index.ts.
+    // Employee claims deliberately do not authorize direct product/profile
+    // access because those Flutter flows are still UID-scoped to the owner.
+    function isStoreOwner(uid) {
+      return signedIn()
+        && request.auth.uid == uid
+        && request.auth.token.get('employee', false) != true
+        && (
+          request.auth.token.get('owner', false) == true
+          || request.auth.token.get('seller', false) == true
+        );
+    }
+
+    function validInitialUser(uid) {
+      return signedIn()
+        && request.auth.uid == uid
+        && request.resource.data.keys().hasAll([
+          'name', 'email', 'role', 'createdAt'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'name', 'email', 'role', 'createdAt'
+        ])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.email is string
+        && request.auth.token.get('email', null) is string
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.role == 'customer'
+        && request.resource.data.createdAt == request.time;
+    }
+
+    // The order callable converts BRL to integer cents and requires a safe
+    // JavaScript integer. This also rejects Firestore's positive Infinity.
+    function validOrderablePrice(value) {
+      return value is number
+        && value > 0
+        && value * 100 >= 0.5
+        && value * 100 <= 9007199254740991;
+    }
+
+    function validProduct(data) {
+      return data.keys().hasAll([
+          'name', 'description', 'price', 'currency', 'stockQuantity',
+          'isAvailable', 'deliveryInformation', 'imageUrls', 'updatedAt'
+        ])
+        && data.name is string
+        && data.name.size() > 0
+        && data.description is string
+        && validOrderablePrice(data.price)
+        && data.currency == 'BRL'
+        && data.stockQuantity is int
+        && data.stockQuantity >= 0
+        && data.stockQuantity <= 9007199254740991
+        && data.isAvailable is bool
+        && data.deliveryInformation is string
+        && data.imageUrls is list
+        && data.imageUrls.size() <= 5
+        && (data.imageUrls.size() < 1 || data.imageUrls[0] is string)
+        && (data.imageUrls.size() < 2 || data.imageUrls[1] is string)
+        && (data.imageUrls.size() < 3 || data.imageUrls[2] is string)
+        && (data.imageUrls.size() < 4 || data.imageUrls[3] is string)
+        && (data.imageUrls.size() < 5 || data.imageUrls[4] is string)
+        && data.updatedAt == request.time
+        && (!data.keys().hasAny(['createdAt']) || data.createdAt is timestamp);
+    }
+
+    function validProductUpdate() {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return changed.hasOnly([
+          'name', 'description', 'price', 'currency', 'stockQuantity',
+          'isAvailable', 'deliveryInformation', 'imageUrls', 'updatedAt'
+        ])
+        && changed.hasAll(['updatedAt'])
+        && validProduct(request.resource.data);
+    }
+
+    function validProfileCreate(data) {
+      return data.keys().hasAll([
+          'companyName', 'description', 'whatsapp', 'logoUrl', 'coverUrl',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'companyName', 'description', 'whatsapp', 'logoUrl', 'coverUrl',
+          'updatedAt'
+        ])
+        && data.companyName is string
+        && data.description is string
+        && data.whatsapp is string
+        && data.logoUrl is string
+        && data.coverUrl is string
+        && data.updatedAt == request.time;
+    }
+
+    function validProfileUpdate() {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return changed.hasOnly([
+          'companyName', 'description', 'whatsapp', 'logoUrl', 'coverUrl',
+          'updatedAt'
+        ])
+        && changed.hasAll(['updatedAt'])
+        && request.resource.data.updatedAt == request.time
+        && (!changed.hasAny(['companyName'])
+          || request.resource.data.companyName is string)
+        && (!changed.hasAny(['description'])
+          || request.resource.data.description is string)
+        && (!changed.hasAny(['whatsapp'])
+          || request.resource.data.whatsapp is string)
+        && (!changed.hasAny(['logoUrl'])
+          || request.resource.data.logoUrl is string)
+        && (!changed.hasAny(['coverUrl'])
+          || request.resource.data.coverUrl is string);
+    }
+
+    function safePublicStore(code) {
+      let path = /databases/$(database)/documents/publicStores/$(code);
+      return !exists(path) || validPublicStoreData(get(path).data);
+    }
+
+    function validPublicStoreData(data) {
+      return data.keys().hasOnly([
+          'companyName', 'description', 'whatsapp', 'logoUrl', 'coverUrl',
+          'createdAt', 'updatedAt'
+        ])
+        && (!data.keys().hasAny(['companyName']) || data.companyName is string)
+        && (!data.keys().hasAny(['description']) || data.description is string)
+        && (!data.keys().hasAny(['whatsapp']) || data.whatsapp is string)
+        && (!data.keys().hasAny(['logoUrl']) || data.logoUrl is string)
+        && (!data.keys().hasAny(['coverUrl']) || data.coverUrl is string)
+        && (!data.keys().hasAny(['createdAt']) || data.createdAt is timestamp)
+        && (!data.keys().hasAny(['updatedAt']) || data.updatedAt is timestamp);
+    }
+
+    function safePublicProduct(code) {
+      let storePath = /databases/$(database)/documents/publicStores/$(code);
+      return exists(storePath)
+        && validPublicStoreData(get(storePath).data);
+    }
+
+    function validPublicProductData(data) {
+      return data.keys().hasOnly([
+          'name', 'description', 'price', 'stockQuantity', 'isAvailable',
+          'deliveryInformation', 'imageUrls', 'updatedAt'
+        ])
+        && (!data.keys().hasAny(['name']) || data.name is string)
+        && (!data.keys().hasAny(['description']) || data.description is string)
+        && (!data.keys().hasAny(['price'])
+          || validOrderablePrice(data.price))
+        && (!data.keys().hasAny(['stockQuantity'])
+          || (data.stockQuantity is int
+            && data.stockQuantity >= 0
+            && data.stockQuantity <= 9007199254740991))
+        && (!data.keys().hasAny(['isAvailable']) || data.isAvailable is bool)
+        && (!data.keys().hasAny(['deliveryInformation'])
+          || data.deliveryInformation is string)
+        && (!data.keys().hasAny(['imageUrls'])
+          || (data.imageUrls is list
+            && data.imageUrls.size() <= 5
+            && (data.imageUrls.size() < 1 || data.imageUrls[0] is string)
+            && (data.imageUrls.size() < 2 || data.imageUrls[1] is string)
+            && (data.imageUrls.size() < 3 || data.imageUrls[2] is string)
+            && (data.imageUrls.size() < 4 || data.imageUrls[3] is string)
+            && (data.imageUrls.size() < 5 || data.imageUrls[4] is string)))
+        && (!data.keys().hasAny(['updatedAt']) || data.updatedAt is timestamp);
+    }
+
+    match /users/{uid} {
+      allow get: if signedIn() && request.auth.uid == uid;
+      allow list: if false;
+      allow create: if validInitialUser(uid);
+      // No current Flutter flow updates or deletes this document. In
+      // particular, role changes are never accepted from a client.
+      allow update, delete: if false;
+
+      match /products/{productId} {
+        allow get, list: if isStoreOwner(uid);
+        allow create: if isStoreOwner(uid)
+          && request.resource.data.keys().hasAll(['createdAt'])
+          && request.resource.data.keys().hasOnly([
+            'name', 'description', 'price', 'currency', 'stockQuantity',
+            'isAvailable', 'deliveryInformation', 'imageUrls', 'createdAt',
+            'updatedAt'
+          ])
+          && request.resource.data.createdAt == request.time
+          && validProduct(request.resource.data);
+        allow update: if isStoreOwner(uid) && validProductUpdate();
+        allow delete: if isStoreOwner(uid);
+      }
+
+      match /businessProfile/{profileId} {
+        allow get: if profileId == 'data' && isStoreOwner(uid);
+        allow list: if false;
+        allow create: if profileId == 'data'
+          && isStoreOwner(uid)
+          && validProfileCreate(request.resource.data);
+        allow update: if profileId == 'data'
+          && isStoreOwner(uid)
+          && validProfileUpdate();
+        allow delete: if false;
+      }
+    }
+
+    match /publicStores/{code} {
+      // A missing code resolves to an empty snapshot; malformed codes and
+      // legacy documents with non-public fields are denied.
+      allow get: if code.matches('^[A-Z0-9]{8}$') && safePublicStore(code);
+      allow list: if false;
+      allow create, update, delete: if false;
+
+      match /products/{productId} {
+        allow get, list: if code.matches('^[A-Z0-9]{8}$')
+          && safePublicProduct(code)
+          && validPublicProductData(resource.data);
+        allow create, update, delete: if false;
+      }
+    }
+
+    // Official order creation and seller status changes use authenticated
+    // callable functions with Admin SDK validation. The client reads only
+    // its private history projection below.
+    match /storeOrders/{sellerUid}/orders/{orderId} {
+      allow read, write: if false;
+    }
+
+    match /customerOrders/{customerUid}/orders/{orderId} {
+      allow get, list: if signedIn()
+        && request.auth.uid == customerUid
+        && resource.data.keys().hasOnly([
+          'orderId', 'storeCode', 'storeName', 'items', 'total', 'currency',
+          'status', 'createdAt', 'statusUpdatedAt'
+        ]);
+      allow create, update, delete: if false;
+    }
+
+    // These records contain the private store-code registry and employee
+    // associations. They are accessed only by trusted Cloud Functions.
+    match /sellerStoreCodes/{uid} {
+      allow read, write: if false;
+    }
+    match /storeCodeRegistry/{code} {
+      allow read, write: if false;
+    }
+    match /storeEmployees/{path=**} {
+      allow read, write: if false;
+    }
+    match /employeeAssignments/{uid} {
+      allow read, write: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

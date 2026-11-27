@@ -1,0 +1,11 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    // O MVP-v Barbearia não utiliza upload direto pelo cliente no Firebase Storage.
+    // Todo acesso direto é negado por padrão (fail-closed).
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

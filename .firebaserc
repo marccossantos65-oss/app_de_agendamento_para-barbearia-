@@ -1,0 +1,8 @@
+{
+  "projects": {
+    "default": "mvp-v-9f700",
+    "production": "mvp-v-9f700"
+  },
+  "targets": {},
+  "etags": {}
+}

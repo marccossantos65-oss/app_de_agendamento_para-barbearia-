@@ -1,0 +1,38 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+  
+    {
+      "name": "Flutter Web (Chrome - Port 5000)",
+      "request": "launch",
+      "type": "dart",
+      "deviceId": "chrome",
+      "args": [
+        "--web-port",
+        "5000"
+      ]
+    },
+    {
+      "name": "Flutter Web (Profile Mode - Port 5000)",
+      "request": "launch",
+      "type": "dart",
+      "flutterMode": "profile",
+      "deviceId": "chrome",
+      "args": [
+        "--web-port",
+        "5000"
+      ]
+    },
+    {
+      "name": "Flutter Web (Release Mode - Port 5000)",
+      "request": "launch",
+      "type": "dart",
+      "flutterMode": "release",
+      "deviceId": "chrome",
+      "args": [
+        "--web-port",
+        "5000"
+      ]
+    }
+  ]
+}

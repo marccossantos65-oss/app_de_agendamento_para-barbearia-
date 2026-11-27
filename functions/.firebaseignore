@@ -1,0 +1,2 @@
+# Administrative tooling must not be included in the deployed Functions source.
+admin/**

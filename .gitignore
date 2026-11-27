@@ -43,6 +43,8 @@ app.*.map.json
 /android/app/release
 
 # Local environment files
+functions/node_modules/
+functions/lib/
 .env
 .env.*
 !.env.example

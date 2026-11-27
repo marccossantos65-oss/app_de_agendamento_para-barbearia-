@@ -1,13 +1,15 @@
 import 'package:flutter/material.dart';
 
+import '../core/app_identity.dart';
+
 class InitialScreen extends StatelessWidget {
-  const InitialScreen({Key? key}) : super(key: key);
+  const InitialScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Vaquinha Bet'),
+        title: const Text(AppIdentity.appName),
       ),
       body: Center(
         child: Padding(

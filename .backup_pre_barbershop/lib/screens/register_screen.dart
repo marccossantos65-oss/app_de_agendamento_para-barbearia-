@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 
 class RegisterScreen extends StatefulWidget {
-  const RegisterScreen({Key? key}) : super(key: key);
+  const RegisterScreen({super.key, this.onRegistered});
+
+  final VoidCallback? onRegistered;
 
   @override
   State<RegisterScreen> createState() => _RegisterScreenState();
@@ -27,16 +30,46 @@ class _RegisterScreenState extends State<RegisterScreen> {
     });
 
     try {
-      UserCredential userCredential = await FirebaseAuth.instance
-          .createUserWithEmailAndPassword(
+      UserCredential userCredential =
+          await FirebaseAuth.instance.createUserWithEmailAndPassword(
         email: _emailController.text.trim(),
         password: _passwordController.text.trim(),
       );
-      
-      await userCredential.user?.updateDisplayName(_nameController.text.trim());
-      
+
+      final user = userCredential.user;
+      if (user != null) {
+        await user.updateDisplayName(_nameController.text.trim());
+
+        try {
+          // Create user document in Firestore
+          await FirebaseFirestore.instance
+              .collection('users')
+              .doc(user.uid)
+              .set({
+            'name': _nameController.text.trim(),
+            'email': user.email,
+            'role': 'customer',
+            'createdAt': FieldValue.serverTimestamp(),
+          });
+        } catch (firestoreError) {
+          // Rollback: delete the created user
+          await user.delete();
+          await FirebaseAuth.instance.signOut();
+
+          if (mounted) {
+            setState(() {
+              _errorMessage =
+                  'Não foi possível finalizar o cadastro. Tente novamente.';
+              _isLoading = false;
+            });
+          }
+          return;
+        }
+      }
+
       if (mounted) {
         Navigator.of(context).pop();
+        widget.onRegistered?.call();
       }
     } on FirebaseAuthException catch (e) {
       setState(() {
@@ -52,7 +85,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
       });
     } catch (e) {
       setState(() {
-        _errorMessage = 'Ocorreu um erro inesperado. Verifique sua conexão.';
+        _errorMessage = 'Ocorreu um problema ao finalizar o cadastro.';
       });
     } finally {
       if (mounted) {
@@ -191,4 +224,3 @@ class _RegisterScreenState extends State<RegisterScreen> {
     );
   }
 }
-

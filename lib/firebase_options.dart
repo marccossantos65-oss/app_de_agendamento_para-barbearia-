@@ -3,6 +3,7 @@
 import 'package:firebase_core/firebase_core.dart' show FirebaseOptions;
 import 'package:flutter/foundation.dart'
     show defaultTargetPlatform, kIsWeb, TargetPlatform;
+import 'config/client_config.dart';
 
 /// Default [FirebaseOptions] for use with your Firebase apps.
 ///
@@ -21,9 +22,13 @@ class DefaultFirebaseOptions {
     }
     switch (defaultTargetPlatform) {
       case TargetPlatform.android:
+        if (ClientConfig.current.firebase.androidAppId.isNotEmpty) {
+          return ClientConfig.current.firebase.toFirebaseOptionsAndroid();
+        }
         throw UnsupportedError(
-          'DefaultFirebaseOptions have not been configured for android - '
-          'you can reconfigure this by running the FlutterFire CLI again.',
+          'Configuração do Firebase Android pendente para o cliente atual (${ClientConfig.current.clientId}). '
+          'Registre o aplicativo com applicationId "${ClientConfig.current.appIdAndroid}" no Firebase Console '
+          'e posicione o arquivo google-services.json em android/app/src/imperial/google-services.json.',
         );
       case TargetPlatform.iOS:
         throw UnsupportedError(
@@ -52,13 +57,6 @@ class DefaultFirebaseOptions {
     }
   }
 
-  static const FirebaseOptions web = FirebaseOptions(
-    apiKey: 'AIzaSyB_ixyVHqZ8oTJCtmdYX9JDkzC8gIS7vOo',
-    appId: '1:995164304709:web:1e3b62e9e32f24e562fa2c',
-    messagingSenderId: '995164304709',
-    projectId: 'mvp-v-9f700',
-    authDomain: 'mvp-v-9f700.firebaseapp.com',
-    storageBucket: 'mvp-v-9f700.firebasestorage.app',
-    measurementId: 'G-GKX303ETNV',
-  );
+  static FirebaseOptions get web =>
+      ClientConfig.current.firebase.toFirebaseOptionsWeb();
 }
