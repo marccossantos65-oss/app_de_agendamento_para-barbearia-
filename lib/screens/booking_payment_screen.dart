@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -45,6 +46,8 @@ class _BookingPaymentScreenState extends State<BookingPaymentScreen> {
     _startStatusPolling();
   }
 
+  /// Atualiza o relógio regressivo local a cada 1s e encerra ambos os timers
+  /// caso o prazo expire antes da confirmação via webhook.
   void _startCountdown() {
     _countdownTimer?.cancel();
     if (_appointment.isConfirmed || _appointment.isCanceled) {
@@ -71,11 +74,12 @@ class _BookingPaymentScreenState extends State<BookingPaymentScreen> {
     });
   }
 
+  /// Consulta silenciosamente o backend a cada 6s para refletir a confirmação
+  /// assíncrona do webhook do Mercado Pago sem exigir ação manual do cliente.
   void _startStatusPolling() {
     _statusPollingTimer?.cancel();
     if (_appointment.isConfirmed || _appointment.isCanceled) return;
 
-    // Polling a cada 6 segundos para detecção em tempo real do webhook
     _statusPollingTimer = Timer.periodic(const Duration(seconds: 6), (_) {
       if (!mounted ||
           _appointment.isConfirmed ||
@@ -110,38 +114,26 @@ class _BookingPaymentScreenState extends State<BookingPaymentScreen> {
     }
   }
 
-  void _copyBookingCredentials() {
-    final token = _appointment.bookingAccessToken ?? '';
-    final text = token.isNotEmpty
-        ? 'Reserva: ${_appointment.id}\nChave de Acesso: $token'
-        : 'Reserva: ${_appointment.id}';
-    Clipboard.setData(ClipboardData(text: text));
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text(
-          'Código da reserva e chave de acesso copiados para a área de transferência!',
-        ),
-        backgroundColor: Color(0xFF2E7D32),
-      ),
-    );
-  }
-
+  /// Remove eventual cabeçalho Data URI/espaços e normaliza o padding múltiplo
+  /// de 4 (`=`) exigido pelo `base64Decode` para o QR Code do Mercado Pago.
   Uint8List? _decodeQrCodeBytes() {
     final raw = (_appointment.pixQrCode ?? '').trim();
     if (raw.isEmpty) return null;
-    
+
     var cleaned = raw.contains(',') ? raw.split(',').last.trim() : raw;
     cleaned = cleaned.replaceAll(RegExp(r'\s+'), '');
-    
+
     final padding = cleaned.length % 4;
     if (padding != 0) {
       cleaned += '=' * (4 - padding);
     }
-    
+
     try {
       return base64Decode(cleaned);
     } catch (e) {
-      debugPrint('Erro ao decodificar QR Code Base64: $e');
+      if (kDebugMode) {
+        debugPrint('Erro ao decodificar QR Code Base64: $e');
+      }
       return null;
     }
   }
@@ -204,10 +196,16 @@ class _BookingPaymentScreenState extends State<BookingPaymentScreen> {
         }
       }
     } catch (e) {
+      if (kDebugMode) {
+        debugPrint('[BookingPayment] Erro ao verificar status: $e');
+      }
       if (!mounted || silent) return;
+      final message = e is BarberBackendException
+          ? e.message
+          : 'Não foi possível verificar o status do pagamento. Tente novamente.';
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('$e'),
+          content: Text(message),
           backgroundColor: Colors.redAccent,
         ),
       );
@@ -220,46 +218,53 @@ class _BookingPaymentScreenState extends State<BookingPaymentScreen> {
 
   Future<void> _confirmCancelBooking() async {
     final reasonCtrl = TextEditingController();
+    String reasonText = '';
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF1E1E1E),
-        title: const Text(
-          'Cancelar Agendamento',
-          style: TextStyle(color: Color(0xFFD4AF37)),
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Tem certeza que deseja cancelar este agendamento? O horário será liberado imediatamente.',
-              style: TextStyle(color: Colors.white70, fontSize: 13),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: reasonCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Motivo (opcional)',
-                hintText: 'Ex: Imprevisto no trabalho',
+      builder: (ctx) => _DialogControllerOwner(
+        controllers: [reasonCtrl],
+        child: AlertDialog(
+          backgroundColor: const Color(0xFF1E1E1E),
+          title: const Text(
+            'Cancelar Agendamento',
+            style: TextStyle(color: Color(0xFFD4AF37)),
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Tem certeza que deseja cancelar este agendamento? O horário será liberado imediatamente.',
+                style: TextStyle(color: Colors.white70, fontSize: 13),
               ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: reasonCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Motivo (opcional)',
+                  hintText: 'Ex: Imprevisto no trabalho',
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Voltar', style: TextStyle(color: Colors.grey)),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.redAccent,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () {
+                reasonText = reasonCtrl.text.trim();
+                Navigator.of(ctx).pop(true);
+              },
+              child: const Text('Confirmar Cancelamento'),
             ),
           ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Voltar', style: TextStyle(color: Colors.grey)),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.redAccent,
-              foregroundColor: Colors.white,
-            ),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Confirmar Cancelamento'),
-          ),
-        ],
       ),
     );
 
@@ -270,7 +275,7 @@ class _BookingPaymentScreenState extends State<BookingPaymentScreen> {
       await _bookingService.cancelAppointment(
         _appointment.id,
         bookingAccessToken: _appointment.bookingAccessToken,
-        reason: reasonCtrl.text.trim(),
+        reason: reasonText,
       );
       if (!mounted) return;
       _countdownTimer?.cancel();
@@ -286,11 +291,17 @@ class _BookingPaymentScreenState extends State<BookingPaymentScreen> {
         ),
       );
     } catch (e) {
+      if (kDebugMode) {
+        debugPrint('[BookingPayment] Erro ao cancelar agendamento: $e');
+      }
       if (!mounted) return;
       setState(() => _processingAction = false);
+      final message = e is BarberBackendException
+          ? e.message
+          : 'Não foi possível cancelar a reserva. Tente novamente.';
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('$e'),
+          content: Text(message),
           backgroundColor: Colors.redAccent,
         ),
       );
@@ -305,86 +316,95 @@ class _BookingPaymentScreenState extends State<BookingPaymentScreen> {
     }
     final timeCtrl = TextEditingController(text: _appointment.timeSlot);
     final reasonCtrl = TextEditingController();
+    String newTimeSlot = _appointment.timeSlot;
+    String reasonText = '';
 
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) {
-          final formattedDate =
-              '${selectedDate.day.toString().padLeft(2, '0')}/${selectedDate.month.toString().padLeft(2, '0')}/${selectedDate.year}';
-          return AlertDialog(
-            backgroundColor: const Color(0xFF1E1E1E),
-            title: const Text(
-              'Remarcar Agendamento',
-              style: TextStyle(color: Color(0xFFD4AF37)),
-            ),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const Text(
-                    'Escolha a nova data e horário. O servidor verificará a disponibilidade real do profissional.',
-                    style: TextStyle(color: Colors.white70, fontSize: 13),
-                  ),
-                  const SizedBox(height: 16),
-                  OutlinedButton.icon(
-                    onPressed: () async {
-                      final picked = await showDatePicker(
-                        context: ctx,
-                        initialDate: selectedDate,
-                        firstDate: DateTime.now(),
-                        lastDate: DateTime.now().add(const Duration(days: 60)),
-                      );
-                      if (picked != null) {
-                        setDialogState(() => selectedDate = picked);
-                      }
-                    },
-                    icon: const Icon(
-                      Icons.calendar_today,
-                      color: Color(0xFFD4AF37),
-                      size: 18,
-                    ),
-                    label: Text(
-                      'Nova Data: $formattedDate',
-                      style: const TextStyle(color: Colors.white),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: timeCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Novo Horário (HH:mm)',
-                      hintText: 'Ex: 15:30',
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: reasonCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Observação (opcional)',
-                    ),
-                  ),
-                ],
+      builder: (ctx) => _DialogControllerOwner(
+        controllers: [timeCtrl, reasonCtrl],
+        child: StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            final formattedDate =
+                '${selectedDate.day.toString().padLeft(2, '0')}/${selectedDate.month.toString().padLeft(2, '0')}/${selectedDate.year}';
+            return AlertDialog(
+              backgroundColor: const Color(0xFF1E1E1E),
+              title: const Text(
+                'Remarcar Agendamento',
+                style: TextStyle(color: Color(0xFFD4AF37)),
               ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(ctx).pop(false),
-                child:
-                    const Text('Cancelar', style: TextStyle(color: Colors.grey)),
-              ),
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFFD4AF37),
-                  foregroundColor: Colors.black,
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Text(
+                      'Escolha a nova data e horário. O servidor verificará a disponibilidade real do profissional.',
+                      style: TextStyle(color: Colors.white70, fontSize: 13),
+                    ),
+                    const SizedBox(height: 16),
+                    OutlinedButton.icon(
+                      onPressed: () async {
+                        final picked = await showDatePicker(
+                          context: ctx,
+                          initialDate: selectedDate,
+                          firstDate: DateTime.now(),
+                          lastDate: DateTime.now().add(const Duration(days: 60)),
+                        );
+                        if (picked != null) {
+                          setDialogState(() => selectedDate = picked);
+                        }
+                      },
+                      icon: const Icon(
+                        Icons.calendar_today,
+                        color: Color(0xFFD4AF37),
+                        size: 18,
+                      ),
+                      label: Text(
+                        'Nova Data: $formattedDate',
+                        style: const TextStyle(color: Colors.white),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: timeCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Novo Horário (HH:mm)',
+                        hintText: 'Ex: 15:30',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: reasonCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Observação (opcional)',
+                      ),
+                    ),
+                  ],
                 ),
-                onPressed: () => Navigator.of(ctx).pop(true),
-                child: const Text('Confirmar Novo Horário'),
               ),
-            ],
-          );
-        },
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(false),
+                  child: const Text('Cancelar',
+                      style: TextStyle(color: Colors.grey)),
+                ),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFFD4AF37),
+                    foregroundColor: Colors.black,
+                  ),
+                  onPressed: () {
+                    newTimeSlot = timeCtrl.text.trim();
+                    reasonText = reasonCtrl.text.trim();
+                    Navigator.of(ctx).pop(true);
+                  },
+                  child: const Text('Confirmar Novo Horário'),
+                ),
+              ],
+            );
+          },
+        ),
       ),
     );
 
@@ -395,16 +415,16 @@ class _BookingPaymentScreenState extends State<BookingPaymentScreen> {
       final res = await _bookingService.rescheduleAppointment(
         appointmentId: _appointment.id,
         newDate: selectedDate,
-        newTimeSlot: timeCtrl.text.trim(),
+        newTimeSlot: newTimeSlot,
         bookingAccessToken: _appointment.bookingAccessToken,
-        reason: reasonCtrl.text.trim(),
+        reason: reasonText,
       );
       if (!mounted) return;
       setState(() {
         _appointment = _appointment.copyWith(
           date: res['date'] as String? ??
               '${selectedDate.year.toString().padLeft(4, '0')}-${selectedDate.month.toString().padLeft(2, '0')}-${selectedDate.day.toString().padLeft(2, '0')}',
-          timeSlot: res['timeSlot'] as String? ?? timeCtrl.text.trim(),
+          timeSlot: res['timeSlot'] as String? ?? newTimeSlot,
           professionalId:
               res['professionalId'] as String? ?? _appointment.professionalId,
           professionalName: res['professionalName'] as String? ??
@@ -419,11 +439,17 @@ class _BookingPaymentScreenState extends State<BookingPaymentScreen> {
         ),
       );
     } catch (e) {
+      if (kDebugMode) {
+        debugPrint('[BookingPayment] Erro ao remarcar agendamento: $e');
+      }
       if (!mounted) return;
       setState(() => _processingAction = false);
+      final message = e is BarberBackendException
+          ? e.message
+          : 'Não foi possível remarcar o horário. Tente novamente.';
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('$e'),
+          content: Text(message),
           backgroundColor: Colors.redAccent,
         ),
       );
@@ -449,7 +475,7 @@ class _BookingPaymentScreenState extends State<BookingPaymentScreen> {
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Não foi possível abrir o WhatsApp: $digits')),
+        const SnackBar(content: Text('Não foi possível abrir o WhatsApp.')),
       );
     }
   }
@@ -465,8 +491,7 @@ class _BookingPaymentScreenState extends State<BookingPaymentScreen> {
             !_appointment.isCanceled) ||
         _appointment.status == 'expired';
     final isCanceled = _appointment.status == 'canceled';
-    final hasPixPayload =
-        (_appointment.pixCopyPaste ?? '').trim().isNotEmpty;
+    final hasPixPayload = (_appointment.pixCopyPaste ?? '').trim().isNotEmpty;
     final qrBytes = _decodeQrCodeBytes();
 
     return Scaffold(
@@ -484,7 +509,6 @@ class _BookingPaymentScreenState extends State<BookingPaymentScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // Header com status
                 Container(
                   padding: const EdgeInsets.all(20),
                   decoration: BoxDecoration(
@@ -499,7 +523,7 @@ class _BookingPaymentScreenState extends State<BookingPaymentScreen> {
                           ? const Color(0xFF4CAF50)
                           : (isExpired || isCanceled)
                               ? Colors.red
-                              : const Color(0xFFD4AF37), // Dourado
+                              : const Color(0xFFD4AF37),
                       width: 1.5,
                     ),
                   ),
@@ -555,7 +579,6 @@ class _BookingPaymentScreenState extends State<BookingPaymentScreen> {
                 ),
                 const SizedBox(height: 20),
 
-                // Resumo do agendamento
                 Container(
                   padding: const EdgeInsets.all(20),
                   decoration: BoxDecoration(
@@ -675,80 +698,8 @@ class _BookingPaymentScreenState extends State<BookingPaymentScreen> {
                     ],
                   ),
                 ),
-                const SizedBox(height: 16),
-
-                // Credenciais seguras da reserva (Código + Chave de Acesso)
-                Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF1E1E1E),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: Colors.white12),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          const Icon(
-                            Icons.vpn_key_outlined,
-                            color: Color(0xFFD4AF37),
-                            size: 18,
-                          ),
-                          const SizedBox(width: 8),
-                          const Expanded(
-                            child: Text(
-                              'Credenciais para Consultar / Remarcar',
-                              style: TextStyle(
-                                color: Color(0xFFD4AF37),
-                                fontWeight: FontWeight.bold,
-                                fontSize: 13,
-                              ),
-                            ),
-                          ),
-                          TextButton.icon(
-                            onPressed: _copyBookingCredentials,
-                            icon: const Icon(
-                              Icons.copy,
-                              size: 14,
-                              color: Color(0xFFD4AF37),
-                            ),
-                            label: const Text(
-                              'Copiar',
-                              style: TextStyle(
-                                color: Color(0xFFD4AF37),
-                                fontSize: 12,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      SelectableText(
-                        'Código da Reserva: ${_appointment.id}',
-                        style: const TextStyle(
-                          color: Colors.white70,
-                          fontSize: 12,
-                          fontFamily: 'monospace',
-                        ),
-                      ),
-                      if ((_appointment.bookingAccessToken ?? '')
-                          .isNotEmpty) ...[
-                        const SizedBox(height: 4),
-                        SelectableText(
-                          'Chave de Acesso: ${_appointment.bookingAccessToken}',
-                          style: const TextStyle(
-                            color: Colors.white70,
-                            fontSize: 12,
-                            fontFamily: 'monospace',
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
                 const SizedBox(height: 20),
 
-                // Área do PIX (se não estiver confirmado, não cancelado e não expirado)
                 if (!_appointment.isConfirmed && !isExpired && !isCanceled) ...[
                   Container(
                     padding: const EdgeInsets.all(20),
@@ -766,8 +717,7 @@ class _BookingPaymentScreenState extends State<BookingPaymentScreen> {
                             Container(
                               padding: const EdgeInsets.all(8),
                               decoration: BoxDecoration(
-                                color:
-                                    const Color(0xFFD4AF37).withOpacity(0.2),
+                                color: const Color(0xFFD4AF37).withOpacity(0.2),
                                 shape: BoxShape.circle,
                               ),
                               child: const Icon(
@@ -939,7 +889,6 @@ class _BookingPaymentScreenState extends State<BookingPaymentScreen> {
                   const SizedBox(height: 20),
                 ],
 
-                // Ações de Reagendamento e Cancelamento da Reserva
                 if (!isCanceled && !_appointment.isCompleted) ...[
                   Row(
                     children: [
@@ -993,7 +942,6 @@ class _BookingPaymentScreenState extends State<BookingPaymentScreen> {
                   const SizedBox(height: 16),
                 ],
 
-                // Botão de WhatsApp para enviar comprovante ou tirar dúvidas
                 SizedBox(
                   width: double.infinity,
                   child: ElevatedButton.icon(
@@ -1015,7 +963,6 @@ class _BookingPaymentScreenState extends State<BookingPaymentScreen> {
                 ),
                 const SizedBox(height: 16),
 
-                // Botão voltar à página inicial
                 TextButton.icon(
                   onPressed: () => Navigator.of(context).pop(),
                   icon: const Icon(Icons.arrow_back, color: Colors.white70),
@@ -1051,4 +998,30 @@ class _BookingPaymentScreenState extends State<BookingPaymentScreen> {
       ],
     );
   }
+}
+
+class _DialogControllerOwner extends StatefulWidget {
+  const _DialogControllerOwner({
+    required this.controllers,
+    required this.child,
+  });
+
+  final List<TextEditingController> controllers;
+  final Widget child;
+
+  @override
+  State<_DialogControllerOwner> createState() => _DialogControllerOwnerState();
+}
+
+class _DialogControllerOwnerState extends State<_DialogControllerOwner> {
+  @override
+  void dispose() {
+    for (final controller in widget.controllers) {
+      controller.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }

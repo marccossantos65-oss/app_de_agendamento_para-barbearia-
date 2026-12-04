@@ -3,10 +3,6 @@ import 'package:vaquinha_bet/core/local_dev_mode.dart';
 
 void main() {
   group('LocalDevConfig', () {
-    test('dev mode is enabled in debug', () {
-      expect(LocalDevConfig.enabled, isTrue);
-    });
-
     test('emulator ports match firebase.json standard ports', () {
       expect(LocalDevConfig.useFirebaseEmulators, isTrue);
       expect(LocalDevConfig.defaultHost, 'localhost');

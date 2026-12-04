@@ -1,11 +1,12 @@
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
 import '../../models/barber_appointment.dart';
 import '../../models/barber_professional.dart';
 import '../../models/barber_service.dart';
 import '../../models/store_access.dart';
 import '../../services/barbershop_admin_service.dart';
+import 'widgets/agendamento_card.dart';
 
 /// Painel Administrativo da Barbearia: Agenda, Serviços, Profissionais,
 /// Bloqueios, Equipe (Permissões Granulares) e Histórico de Auditoria.
@@ -49,6 +50,14 @@ class _BarbershopAdminDashboardScreenState
   // Estado dos Bloqueios
   List<BarberBlockedSlot> _blockedSlots = [];
   bool _loadingBlockedSlots = true;
+  late final TextEditingController _blockDateCtrl;
+  final TextEditingController _blockTimeCtrl =
+      TextEditingController(text: '12:00');
+  final TextEditingController _blockDurationCtrl =
+      TextEditingController(text: '30');
+  final TextEditingController _blockReasonCtrl =
+      TextEditingController(text: 'Almoço / Intervalo');
+  String? _blockProfId;
 
   // Estado de Funcionários e Auditoria
   List<BarberEmployeeRecord> _employees = [];
@@ -63,6 +72,10 @@ class _BarbershopAdminDashboardScreenState
   void initState() {
     super.initState();
     _adminService = widget.adminService ?? BarbershopAdminService();
+    _blockDateCtrl = TextEditingController(
+      text:
+          '${_selectedDate.year.toString().padLeft(4, '0')}-${_selectedDate.month.toString().padLeft(2, '0')}-${_selectedDate.day.toString().padLeft(2, '0')}',
+    );
     _tabController = TabController(length: 5, vsync: this);
     // Mantém a barra inferior sincronizada quando o usuário desliza entre abas.
     _tabController.addListener(() {
@@ -74,7 +87,25 @@ class _BarbershopAdminDashboardScreenState
   @override
   void dispose() {
     _tabController.dispose();
+    _blockDateCtrl.dispose();
+    _blockTimeCtrl.dispose();
+    _blockDurationCtrl.dispose();
+    _blockReasonCtrl.dispose();
     super.dispose();
+  }
+
+  String _friendlyAdminError(
+    Object error, {
+    required String fallback,
+    required String tag,
+  }) {
+    if (kDebugMode) {
+      debugPrint('[AdminDashboard] $tag: $error');
+    }
+    if (error is ArgumentError && error.message != null) {
+      return error.message.toString();
+    }
+    return fallback;
   }
 
   Future<void> _loadAll() async {
@@ -110,7 +141,9 @@ class _BarbershopAdminDashboardScreenState
         _loadingMetrics = false;
       });
     } catch (e) {
-      debugPrint('[AdminDashboard] Erro ao carregar métricas: $e');
+      if (kDebugMode) {
+        debugPrint('[AdminDashboard] Erro ao carregar métricas: $e');
+      }
       if (!mounted) return;
       setState(() => _loadingMetrics = false);
     }
@@ -138,12 +171,19 @@ class _BarbershopAdminDashboardScreenState
         dateString,
         professionalId: _selectedProfessionalFilter,
       );
+      final sorted = [...list]
+        ..sort((a, b) => a.timeSlot.compareTo(b.timeSlot));
       if (!mounted) return;
       setState(() {
-        _appointments = list;
+        _appointments = sorted;
         _loadingAppointments = false;
       });
     } catch (e) {
+      final msg = _friendlyAdminError(
+        e,
+        tag: 'Erro ao carregar agenda',
+        fallback: 'Não foi possível carregar a agenda. Tente novamente.',
+      );
       if (!mounted) return;
       setState(() {
         _appointments = [];
@@ -151,7 +191,7 @@ class _BarbershopAdminDashboardScreenState
       });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Erro ao carregar agenda: $e'),
+          content: Text(msg),
           backgroundColor: Colors.red.shade700,
         ),
       );
@@ -168,6 +208,11 @@ class _BarbershopAdminDashboardScreenState
         _loadingServices = false;
       });
     } catch (e) {
+      final msg = _friendlyAdminError(
+        e,
+        tag: 'Erro ao carregar serviços',
+        fallback: 'Não foi possível carregar os serviços. Tente novamente.',
+      );
       if (!mounted) return;
       setState(() {
         _services = [];
@@ -175,7 +220,7 @@ class _BarbershopAdminDashboardScreenState
       });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Erro ao carregar serviços do Firestore: $e'),
+          content: Text(msg),
           backgroundColor: Colors.red.shade700,
         ),
       );
@@ -192,6 +237,12 @@ class _BarbershopAdminDashboardScreenState
         _loadingProfessionals = false;
       });
     } catch (e) {
+      final msg = _friendlyAdminError(
+        e,
+        tag: 'Erro ao carregar profissionais',
+        fallback:
+            'Não foi possível carregar os profissionais. Tente novamente.',
+      );
       if (!mounted) return;
       setState(() {
         _professionals = [];
@@ -199,7 +250,7 @@ class _BarbershopAdminDashboardScreenState
       });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Erro ao carregar profissionais do Firestore: $e'),
+          content: Text(msg),
           backgroundColor: Colors.red.shade700,
         ),
       );
@@ -226,6 +277,9 @@ class _BarbershopAdminDashboardScreenState
         _loadingBlockedSlots = false;
       });
     } catch (e) {
+      if (kDebugMode) {
+        debugPrint('[AdminDashboard] Erro ao carregar bloqueios: $e');
+      }
       if (!mounted) return;
       setState(() {
         _blockedSlots = [];
@@ -243,14 +297,18 @@ class _BarbershopAdminDashboardScreenState
       try {
         emps = await _adminService.listEmployees();
       } catch (e) {
-        debugPrint('[AdminDashboard] Erro ao listar funcionários: $e');
+        if (kDebugMode) {
+          debugPrint('[AdminDashboard] Erro ao listar funcionários: $e');
+        }
       }
     }
 
     try {
       logs = await _adminService.getAuditLogs(limit: 30);
     } catch (e) {
-      debugPrint('[AdminDashboard] Erro ao listar logs de auditoria: $e');
+      if (kDebugMode) {
+        debugPrint('[AdminDashboard] Erro ao listar logs de auditoria: $e');
+      }
     }
 
     if (!mounted) return;
@@ -259,287 +317,6 @@ class _BarbershopAdminDashboardScreenState
       _auditLogs = logs;
       _loadingTeamAndAudit = false;
     });
-  }
-
-  Future<void> _openWhatsAppClient(String phone, String clientName) async {
-    final digits = phone.replaceAll(RegExp(r'\D'), '');
-    final msg = Uri.encodeComponent(
-      'Olá $clientName! Entro em contato referente ao seu agendamento na Barbearia.',
-    );
-    final url = Uri.parse('https://wa.me/$digits?text=$msg');
-    try {
-      await launchUrl(url, mode: LaunchMode.externalApplication);
-    } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Não foi possível abrir o WhatsApp: $digits')),
-      );
-    }
-  }
-
-  Future<void> _updateStatus(
-    BarberAppointment appt,
-    String newStatus, {
-    String? paymentStatus,
-    String? remainingPaymentStatus,
-  }) async {
-    try {
-      await _adminService.updateAppointmentStatus(
-        appointmentId: appt.id,
-        newStatus: newStatus,
-        paymentStatus: paymentStatus ?? (newStatus == 'confirmed' ? 'paid' : null),
-        remainingPaymentStatus: remainingPaymentStatus ??
-            (newStatus == 'completed' ? 'paid' : null),
-      );
-      await _loadAppointments();
-      await _loadMetrics();
-      await _loadTeamAndAudit();
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Erro ao atualizar agendamento: $e'),
-          backgroundColor: Colors.red.shade700,
-        ),
-      );
-    }
-  }
-
-  Future<void> _confirmCancelAppointment(BarberAppointment appt) async {
-    final reasonCtrl = TextEditingController();
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF1E1E1E),
-        title: const Text(
-          'Cancelar Agendamento',
-          style: TextStyle(color: Color(0xFFD4AF37)),
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Deseja cancelar o agendamento de ${appt.clientName} (${appt.formattedDateDisplay} às ${appt.timeSlot})?',
-              style: const TextStyle(color: Colors.white70, fontSize: 13),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: reasonCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Motivo do cancelamento',
-                border: OutlineInputBorder(),
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Voltar'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.red.shade700,
-              foregroundColor: Colors.white,
-            ),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Confirmar Cancelamento'),
-          ),
-        ],
-      ),
-    );
-
-    if (confirmed != true || !mounted) return;
-
-    try {
-      await _adminService.cancelAppointmentAdmin(
-        appointmentId: appt.id,
-        reason: reasonCtrl.text.trim(),
-      );
-    } catch (_) {
-      // Fallback para atualização direta autenticada caso o emulador de Functions não esteja respondendo
-      await _adminService.updateAppointmentStatus(
-        appointmentId: appt.id,
-        newStatus: 'canceled',
-        note: reasonCtrl.text.trim(),
-      );
-    }
-    await _loadAppointments();
-    await _loadMetrics();
-    await _loadTeamAndAudit();
-  }
-
-  Future<void> _showRescheduleAppointmentDialog(BarberAppointment appt) async {
-    final dateCtrl = TextEditingController(text: appt.date);
-    final timeCtrl = TextEditingController(text: appt.timeSlot);
-    String selectedProfId = appt.professionalId;
-
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          backgroundColor: const Color(0xFF1E1E1E),
-          title: const Text(
-            'Remarcar Agendamento',
-            style: TextStyle(color: Color(0xFFD4AF37)),
-          ),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: dateCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Nova Data (AAAA-MM-DD)',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: timeCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Novo Horário (HH:mm)',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                if (_professionals.isNotEmpty)
-                  DropdownButtonFormField<String>(
-                    value: _professionals.any((p) => p.id == selectedProfId)
-                        ? selectedProfId
-                        : _professionals.first.id,
-                    dropdownColor: const Color(0xFF262626),
-                    decoration: const InputDecoration(
-                      labelText: 'Profissional',
-                      border: OutlineInputBorder(),
-                    ),
-                    items: _professionals
-                        .map(
-                          (p) => DropdownMenuItem<String>(
-                            value: p.id,
-                            child: Text(p.displayName),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: (val) {
-                      if (val != null) {
-                        setDialogState(() => selectedProfId = val);
-                      }
-                    },
-                  ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancelar'),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFFD4AF37),
-                foregroundColor: Colors.black,
-              ),
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Salvar Remarcação'),
-            ),
-          ],
-        ),
-      ),
-    );
-
-    if (confirmed != true || !mounted) return;
-
-    try {
-      await _adminService.rescheduleAppointmentAdmin(
-        appointmentId: appt.id,
-        newDate: dateCtrl.text.trim(),
-        newTimeSlot: timeCtrl.text.trim(),
-        newProfessionalId: selectedProfId,
-      );
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Agendamento remarcado com sucesso!'),
-          backgroundColor: Color(0xFF2E7D32),
-        ),
-      );
-      await _loadAppointments();
-      await _loadMetrics();
-      await _loadTeamAndAudit();
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Não foi possível remarcar: $e'),
-          backgroundColor: Colors.red.shade700,
-        ),
-      );
-    }
-  }
-
-  void _showAppointmentHistoryDialog(BarberAppointment appt) {
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF1E1E1E),
-        title: const Text(
-          'Histórico da Reserva',
-          style: TextStyle(color: Color(0xFFD4AF37)),
-        ),
-        content: SizedBox(
-          width: 420,
-          child: appt.history.isEmpty
-              ? const Text(
-                  'Nenhum evento detalhado registrado para esta reserva.',
-                  style: TextStyle(color: Colors.white70),
-                )
-              : ListView.separated(
-                  shrinkWrap: true,
-                  itemCount: appt.history.length,
-                  separatorBuilder: (_, __) =>
-                      const Divider(color: Colors.white12),
-                  itemBuilder: (_, idx) {
-                    final item = appt.history[idx];
-                    final action = item['action']?.toString() ?? 'evento';
-                    final at = item['at']?.toString() ?? '';
-                    final by = item['by']?.toString() ?? '';
-                    return ListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      leading: const Icon(
-                        Icons.history,
-                        color: Color(0xFFD4AF37),
-                        size: 18,
-                      ),
-                      title: Text(
-                        action,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w600,
-                          fontSize: 13,
-                        ),
-                      ),
-                      subtitle: Text(
-                        '$at${by.isNotEmpty ? ' • por $by' : ''}',
-                        style: const TextStyle(
-                          color: Colors.white54,
-                          fontSize: 11,
-                        ),
-                      ),
-                    );
-                  },
-                ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Fechar'),
-          ),
-        ],
-      ),
-    );
   }
 
   @override
@@ -867,201 +644,11 @@ class _BarbershopAdminDashboardScreenState
                       itemCount: _appointments.length,
                       itemBuilder: (context, index) {
                         final appt = _appointments[index];
-                        return _buildAppointmentCard(appt);
+                        return AgendamentoCard(appointment: appt);
                       },
                     ),
         ),
       ],
-    );
-  }
-
-  Widget _buildAppointmentCard(BarberAppointment appt) {
-    Color statusColor;
-    switch (appt.status) {
-      case 'confirmed':
-        statusColor = const Color(0xFF4CAF50);
-        break;
-      case 'completed':
-        statusColor = Colors.blue;
-        break;
-      case 'canceled':
-      case 'expired':
-        statusColor = Colors.red;
-        break;
-      default:
-        statusColor = const Color(0xFFD4AF37);
-    }
-
-    final canManageAppt = _access.allows(StorePermission.manageAppointments);
-    final canViewPayments = _access.allows(StorePermission.viewPayments);
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: const Color(0xFF1E1E1E),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: statusColor.withOpacity(0.5)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Expanded(
-                child: Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFD4AF37).withOpacity(0.2),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        appt.timeSlot,
-                        style: const TextStyle(
-                          color: Color(0xFFD4AF37),
-                          fontWeight: FontWeight.bold,
-                          fontSize: 16,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Flexible(
-                      child: Text(
-                        appt.clientName,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: statusColor.withOpacity(0.2),
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: statusColor),
-                ),
-                child: Text(
-                  appt.statusLabel,
-                  style: TextStyle(
-                    color: statusColor,
-                    fontSize: 11,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Text(
-            '${appt.serviceName} (${appt.durationMinutes} min) • Barbeiro: ${appt.professionalName}',
-            style: TextStyle(color: Colors.grey.shade400, fontSize: 13),
-          ),
-          if (canViewPayments || canManageAppt) ...[
-            const SizedBox(height: 6),
-            Wrap(
-              spacing: 8,
-              runSpacing: 4,
-              children: [
-                Text(
-                  'Total: ${appt.formattedPrice}',
-                  style: const TextStyle(color: Colors.white70, fontSize: 12),
-                ),
-                Text(
-                  '• ${appt.paymentStatusLabel}: ${appt.formattedDeposit}',
-                  style: const TextStyle(
-                    color: Color(0xFFD4AF37),
-                    fontWeight: FontWeight.bold,
-                    fontSize: 12,
-                  ),
-                ),
-                Text(
-                  '• ${appt.remainingPaymentStatusLabel}: ${appt.formattedRemaining}',
-                  style: TextStyle(color: Colors.grey.shade400, fontSize: 12),
-                ),
-              ],
-            ),
-          ],
-          const Divider(color: Colors.white12, height: 20),
-
-          // Ações do Barbeiro / Equipe
-          Wrap(
-            spacing: 4,
-            runSpacing: 4,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              IconButton(
-                icon:
-                    const Icon(Icons.chat, color: Color(0xFF25D366), size: 20),
-                onPressed: () =>
-                    _openWhatsAppClient(appt.clientPhone, appt.clientName),
-                tooltip: 'WhatsApp do Cliente',
-              ),
-              IconButton(
-                icon: const Icon(
-                  Icons.history,
-                  color: Colors.white54,
-                  size: 20,
-                ),
-                onPressed: () => _showAppointmentHistoryDialog(appt),
-                tooltip: 'Histórico de Alterações',
-              ),
-              if (canManageAppt || canViewPayments) ...[
-                if (appt.isPendingPayment)
-                  TextButton(
-                    onPressed: () => _updateStatus(
-                      appt,
-                      'confirmed',
-                      paymentStatus: 'paid',
-                    ),
-                    child: const Text(
-                      'Confirmar Sinal',
-                      style: TextStyle(color: Color(0xFF4CAF50)),
-                    ),
-                  ),
-                if (appt.isConfirmed)
-                  TextButton(
-                    onPressed: () => _updateStatus(
-                      appt,
-                      'completed',
-                      remainingPaymentStatus: 'paid',
-                    ),
-                    child: const Text(
-                      'Concluir (+70% Pago)',
-                      style: TextStyle(color: Colors.blue),
-                    ),
-                  ),
-              ],
-              if (canManageAppt && !appt.isCanceled && !appt.isCompleted) ...[
-                TextButton(
-                  onPressed: () => _showRescheduleAppointmentDialog(appt),
-                  child: const Text(
-                    'Remarcar',
-                    style: TextStyle(color: Color(0xFFD4AF37)),
-                  ),
-                ),
-                TextButton(
-                  onPressed: () => _confirmCancelAppointment(appt),
-                  child: const Text(
-                    'Cancelar',
-                    style: TextStyle(color: Colors.red),
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ],
-      ),
     );
   }
 
@@ -1141,11 +728,16 @@ class _BarbershopAdminDashboardScreenState
                               await _adminService.setServiceActive(svc, value);
                               await _loadServices();
                             } catch (e) {
+                              final msg = _friendlyAdminError(
+                                e,
+                                tag: 'Erro ao atualizar serviço',
+                                fallback:
+                                    'Não foi possível atualizar o serviço. Tente novamente.',
+                              );
                               if (!mounted) return;
                               ScaffoldMessenger.of(context).showSnackBar(
                                 SnackBar(
-                                  content:
-                                      Text('Erro ao atualizar serviço: $e'),
+                                  content: Text(msg),
                                   backgroundColor: Colors.red.shade700,
                                 ),
                               );
@@ -1219,10 +811,15 @@ class _BarbershopAdminDashboardScreenState
       await _loadServices();
       await _loadTeamAndAudit();
     } catch (e) {
+      final msg = _friendlyAdminError(
+        e,
+        tag: 'Erro ao remover serviço',
+        fallback: 'Não foi possível remover o serviço. Tente novamente.',
+      );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Erro ao remover serviço: $e'),
+          content: Text(msg),
           backgroundColor: Colors.red.shade700,
         ),
       );
@@ -1238,107 +835,116 @@ class _BarbershopAdminDashboardScreenState
     final durationCtrl =
         TextEditingController(text: service?.durationMinutes.toString() ?? '30');
 
-    showDialog(
+    showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF1E1E1E),
-        title: Text(
-          service == null ? 'Novo Serviço' : 'Editar Serviço',
-          style: const TextStyle(color: Colors.white),
-        ),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: nameCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Nome do Serviço',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: descCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Descrição',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: priceCtrl,
-                keyboardType:
-                    const TextInputType.numberWithOptions(decimal: true),
-                decoration: const InputDecoration(
-                  labelText: 'Preço (R\$)',
-                  hintText: 'Ex.: 45,90',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: durationCtrl,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: 'Duração (minutos)',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-            ],
+      builder: (ctx) => _AdminDialogControllerOwner(
+        controllers: [nameCtrl, descCtrl, priceCtrl, durationCtrl],
+        child: AlertDialog(
+          backgroundColor: const Color(0xFF1E1E1E),
+          title: Text(
+            service == null ? 'Novo Serviço' : 'Editar Serviço',
+            style: const TextStyle(color: Colors.white),
           ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancelar'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFFD4AF37),
-              foregroundColor: Colors.black,
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: nameCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Nome do Serviço',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: descCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Descrição',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: priceCtrl,
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(
+                    labelText: 'Preço (R\$)',
+                    hintText: 'Ex.: 45,90',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: durationCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'Duração (minutos)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ],
             ),
-            onPressed: () async {
-              final parsedPrice = BarberService.parsePrice(priceCtrl.text);
-              if (parsedPrice == null || parsedPrice <= 0) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: const Text(
-                      'Preço inválido. Use o formato 45,90 ou 45.90.',
-                    ),
-                    backgroundColor: Colors.red.shade700,
-                  ),
-                );
-                return;
-              }
-              final newSvc = BarberService(
-                id: service?.id ??
-                    DateTime.now().millisecondsSinceEpoch.toString(),
-                name: nameCtrl.text.trim(),
-                description: descCtrl.text.trim(),
-                price: parsedPrice,
-                durationMinutes: int.tryParse(durationCtrl.text) ?? 30,
-                isActive: service?.isActive ?? true,
-              );
-              try {
-                await _adminService.saveService(newSvc);
-                if (!ctx.mounted) return;
-                Navigator.pop(ctx);
-                await _loadServices();
-                await _loadTeamAndAudit();
-              } catch (e) {
-                if (!mounted) return;
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text('Erro ao salvar serviço: $e'),
-                    backgroundColor: Colors.red.shade700,
-                  ),
-                );
-              }
-            },
-            child: const Text('Salvar'),
           ),
-        ],
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancelar'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFD4AF37),
+                foregroundColor: Colors.black,
+              ),
+              onPressed: () async {
+                final parsedPrice = BarberService.parsePrice(priceCtrl.text);
+                if (parsedPrice == null || parsedPrice <= 0) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: const Text(
+                        'Preço inválido. Use o formato 45,90 ou 45.90.',
+                      ),
+                      backgroundColor: Colors.red.shade700,
+                    ),
+                  );
+                  return;
+                }
+                final newSvc = BarberService(
+                  id: service?.id ??
+                      DateTime.now().millisecondsSinceEpoch.toString(),
+                  name: nameCtrl.text.trim(),
+                  description: descCtrl.text.trim(),
+                  price: parsedPrice,
+                  durationMinutes: int.tryParse(durationCtrl.text) ?? 30,
+                  isActive: service?.isActive ?? true,
+                );
+                try {
+                  await _adminService.saveService(newSvc);
+                  if (!ctx.mounted) return;
+                  Navigator.pop(ctx);
+                  await _loadServices();
+                  await _loadTeamAndAudit();
+                } catch (e) {
+                  final msg = _friendlyAdminError(
+                    e,
+                    tag: 'Erro ao salvar serviço',
+                    fallback:
+                        'Não foi possível salvar o serviço. Verifique os dados e tente novamente.',
+                  );
+                  if (!mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(msg),
+                      backgroundColor: Colors.red.shade700,
+                    ),
+                  );
+                }
+              },
+              child: const Text('Salvar'),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1450,12 +1056,16 @@ class _BarbershopAdminDashboardScreenState
                               );
                               await _loadProfessionals();
                             } catch (e) {
+                              final msg = _friendlyAdminError(
+                                e,
+                                tag: 'Erro ao atualizar profissional',
+                                fallback:
+                                    'Não foi possível atualizar o profissional. Tente novamente.',
+                              );
                               if (!mounted) return;
                               ScaffoldMessenger.of(context).showSnackBar(
                                 SnackBar(
-                                  content: Text(
-                                    'Erro ao atualizar profissional: $e',
-                                  ),
+                                  content: Text(msg),
                                   backgroundColor: Colors.red.shade700,
                                 ),
                               );
@@ -1532,10 +1142,15 @@ class _BarbershopAdminDashboardScreenState
       await _loadProfessionals();
       await _loadTeamAndAudit();
     } catch (e) {
+      final msg = _friendlyAdminError(
+        e,
+        tag: 'Erro ao remover profissional',
+        fallback: 'Não foi possível remover o profissional. Tente novamente.',
+      );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Erro ao remover profissional: $e'),
+          content: Text(msg),
           backgroundColor: Colors.red.shade700,
         ),
       );
@@ -1576,10 +1191,20 @@ class _BarbershopAdminDashboardScreenState
       7: 'Dom',
     };
 
-    showDialog(
+    showDialog<void>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
+      builder: (ctx) => _AdminDialogControllerOwner(
+        controllers: [
+          nameCtrl,
+          nicknameCtrl,
+          specialtyCtrl,
+          startCtrl,
+          endCtrl,
+          lunchStartCtrl,
+          lunchEndCtrl,
+        ],
+        child: StatefulBuilder(
+          builder: (ctx, setDialogState) => AlertDialog(
           backgroundColor: const Color(0xFF1E1E1E),
           title: Text(
             professional == null ? 'Novo Profissional' : 'Editar Profissional',
@@ -1748,10 +1373,16 @@ class _BarbershopAdminDashboardScreenState
                   await _loadProfessionals();
                   await _loadTeamAndAudit();
                 } catch (e) {
+                  final msg = _friendlyAdminError(
+                    e,
+                    tag: 'Erro ao salvar profissional',
+                    fallback:
+                        'Não foi possível salvar o profissional. Verifique os dados e tente novamente.',
+                  );
                   if (!mounted) return;
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
-                      content: Text('Erro ao salvar profissional: $e'),
+                      content: Text(msg),
                       backgroundColor: Colors.red.shade700,
                     ),
                   );
@@ -1761,6 +1392,7 @@ class _BarbershopAdminDashboardScreenState
             ),
           ],
         ),
+        ),
       ),
     );
   }
@@ -1768,14 +1400,10 @@ class _BarbershopAdminDashboardScreenState
   // ==================== ABA 4: BLOQUEIOS DE HORÁRIOS ====================
   Widget _buildTimeBlocksTab() {
     final canManageBlocks = _access.allows(StorePermission.manageBlockedSlots);
-    final blockDateCtrl = TextEditingController(
-      text:
-          '${_selectedDate.year.toString().padLeft(4, '0')}-${_selectedDate.month.toString().padLeft(2, '0')}-${_selectedDate.day.toString().padLeft(2, '0')}',
-    );
-    final blockTimeCtrl = TextEditingController(text: '12:00');
-    final blockDurationCtrl = TextEditingController(text: '30');
-    final blockReasonCtrl = TextEditingController(text: 'Almoço / Intervalo');
-    String? blockProfId;
+    final effectiveProfId = _blockProfId != null &&
+            _professionals.any((p) => p.id == _blockProfId)
+        ? _blockProfId
+        : null;
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(20),
@@ -1813,7 +1441,7 @@ class _BarbershopAdminDashboardScreenState
                         ),
                         const Divider(color: Colors.white12, height: 24),
                         TextField(
-                          controller: blockDateCtrl,
+                          controller: _blockDateCtrl,
                           decoration: const InputDecoration(
                             labelText: 'Data (AAAA-MM-DD)',
                             border: OutlineInputBorder(),
@@ -1824,7 +1452,7 @@ class _BarbershopAdminDashboardScreenState
                           children: [
                             Expanded(
                               child: TextField(
-                                controller: blockTimeCtrl,
+                                controller: _blockTimeCtrl,
                                 decoration: const InputDecoration(
                                   labelText: 'Horário (HH:mm)',
                                   border: OutlineInputBorder(),
@@ -1834,7 +1462,7 @@ class _BarbershopAdminDashboardScreenState
                             const SizedBox(width: 10),
                             Expanded(
                               child: TextField(
-                                controller: blockDurationCtrl,
+                                controller: _blockDurationCtrl,
                                 keyboardType: TextInputType.number,
                                 decoration: const InputDecoration(
                                   labelText: 'Duração (min)',
@@ -1846,7 +1474,7 @@ class _BarbershopAdminDashboardScreenState
                         ),
                         const SizedBox(height: 12),
                         DropdownButtonFormField<String?>(
-                          value: blockProfId,
+                          value: effectiveProfId,
                           dropdownColor: const Color(0xFF262626),
                           decoration: const InputDecoration(
                             labelText: 'Profissional afetado',
@@ -1865,11 +1493,11 @@ class _BarbershopAdminDashboardScreenState
                             ),
                           ],
                           onChanged: (val) =>
-                              setFormState(() => blockProfId = val),
+                              setFormState(() => _blockProfId = val),
                         ),
                         const SizedBox(height: 12),
                         TextField(
-                          controller: blockReasonCtrl,
+                          controller: _blockReasonCtrl,
                           decoration: const InputDecoration(
                             labelText: 'Motivo do Bloqueio',
                             border: OutlineInputBorder(),
@@ -1890,15 +1518,15 @@ class _BarbershopAdminDashboardScreenState
                                 const Text('Confirmar Bloqueio de Horário'),
                             onPressed: () async {
                               final parsedDuration =
-                                  int.tryParse(blockDurationCtrl.text.trim()) ??
+                                  int.tryParse(_blockDurationCtrl.text.trim()) ??
                                       0;
                               try {
                                 await _adminService.blockTimeSlot(
-                                  date: blockDateCtrl.text.trim(),
-                                  timeSlot: blockTimeCtrl.text.trim(),
+                                  date: _blockDateCtrl.text.trim(),
+                                  timeSlot: _blockTimeCtrl.text.trim(),
                                   durationMinutes: parsedDuration,
-                                  reason: blockReasonCtrl.text.trim(),
-                                  professionalId: blockProfId,
+                                  reason: _blockReasonCtrl.text.trim(),
+                                  professionalId: _blockProfId,
                                 );
                                 if (!mounted) return;
                                 ScaffoldMessenger.of(context).showSnackBar(
@@ -1912,11 +1540,16 @@ class _BarbershopAdminDashboardScreenState
                                 await _loadBlockedSlots();
                                 await _loadTeamAndAudit();
                               } catch (e) {
+                                final msg = _friendlyAdminError(
+                                  e,
+                                  tag: 'Erro ao bloquear horário',
+                                  fallback:
+                                      'Não foi possível bloquear o horário. Verifique os dados e tente novamente.',
+                                );
                                 if (!mounted) return;
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   SnackBar(
-                                    content:
-                                        Text('Erro ao bloquear horário: $e'),
+                                    content: Text(msg),
                                     backgroundColor: Colors.red.shade700,
                                   ),
                                 );
@@ -2026,11 +1659,16 @@ class _BarbershopAdminDashboardScreenState
                                 await _loadBlockedSlots();
                                 await _loadTeamAndAudit();
                               } catch (e) {
+                                final msg = _friendlyAdminError(
+                                  e,
+                                  tag: 'Erro ao remover bloqueio',
+                                  fallback:
+                                      'Não foi possível remover o bloqueio. Tente novamente.',
+                                );
                                 if (!mounted) return;
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   SnackBar(
-                                    content:
-                                        Text('Erro ao remover bloqueio: $e'),
+                                    content: Text(msg),
                                     backgroundColor: Colors.red.shade700,
                                   ),
                                 );
@@ -2170,10 +1808,16 @@ class _BarbershopAdminDashboardScreenState
                                   await _adminService.revokeEmployee(emp.uid);
                                   await _loadTeamAndAudit();
                                 } catch (e) {
+                                  final msg = _friendlyAdminError(
+                                    e,
+                                    tag: 'Erro ao revogar funcionário',
+                                    fallback:
+                                        'Não foi possível revogar o acesso do funcionário. Tente novamente.',
+                                  );
                                   if (!mounted) return;
                                   ScaffoldMessenger.of(context).showSnackBar(
                                     SnackBar(
-                                      content: Text('Erro ao revogar: $e'),
+                                      content: Text(msg),
                                       backgroundColor: Colors.red.shade700,
                                     ),
                                   );
@@ -2271,122 +1915,161 @@ class _BarbershopAdminDashboardScreenState
 
     showDialog<void>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          backgroundColor: const Color(0xFF1E1E1E),
-          title: Text(
-            existing == null ? 'Novo Funcionário' : 'Permissões do Funcionário',
-            style: const TextStyle(color: Color(0xFFD4AF37)),
-          ),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                TextField(
-                  controller: nameCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Nome Completo',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: emailCtrl,
-                  enabled: existing == null,
-                  decoration: const InputDecoration(
-                    labelText: 'E-mail de Acesso',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                if (existing == null) ...[
-                  const SizedBox(height: 10),
+      builder: (ctx) => _AdminDialogControllerOwner(
+        controllers: [nameCtrl, emailCtrl, passwordCtrl],
+        child: StatefulBuilder(
+          builder: (ctx, setDialogState) => AlertDialog(
+            backgroundColor: const Color(0xFF1E1E1E),
+            title: Text(
+              existing == null ? 'Novo Funcionário' : 'Permissões do Funcionário',
+              style: const TextStyle(color: Color(0xFFD4AF37)),
+            ),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
                   TextField(
-                    controller: passwordCtrl,
-                    obscureText: true,
+                    controller: nameCtrl,
                     decoration: const InputDecoration(
-                      labelText: 'Senha Inicial (mín. 8 caracteres)',
+                      labelText: 'Nome Completo',
                       border: OutlineInputBorder(),
                     ),
                   ),
-                ],
-                const SizedBox(height: 14),
-                const Text(
-                  'Permissões na Barbearia:',
-                  style: TextStyle(
-                    color: Color(0xFFD4AF37),
-                    fontWeight: FontWeight.bold,
-                    fontSize: 13,
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: emailCtrl,
+                    enabled: existing == null,
+                    decoration: const InputDecoration(
+                      labelText: 'E-mail de Acesso',
+                      border: OutlineInputBorder(),
+                    ),
                   ),
-                ),
-                const SizedBox(height: 6),
-                ...StorePermission.values
-                    .where((p) => _access.allows(p))
-                    .map((perm) {
-                  final claimKey = StoreAccess.claimNameOf(perm);
-                  final checked = selectedPerms.contains(claimKey);
-                  return CheckboxListTile(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    activeColor: const Color(0xFFD4AF37),
-                    checkColor: Colors.black,
-                    title: Text(
-                      StoreAccess.labelOf(perm),
-                      style: const TextStyle(color: Colors.white, fontSize: 12),
+                  if (existing == null) ...[
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: passwordCtrl,
+                      obscureText: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Senha Inicial (mín. 8 caracteres)',
+                        border: OutlineInputBorder(),
+                      ),
                     ),
-                    value: checked,
-                    onChanged: (val) {
-                      setDialogState(() {
-                        if (val == true) {
-                          selectedPerms.add(claimKey);
-                        } else if (selectedPerms.length > 1) {
-                          selectedPerms.remove(claimKey);
-                        }
-                      });
-                    },
-                  );
-                }),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancelar'),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFFD4AF37),
-                foregroundColor: Colors.black,
+                  ],
+                  const SizedBox(height: 14),
+                  const Text(
+                    'Permissões na Barbearia:',
+                    style: TextStyle(
+                      color: Color(0xFFD4AF37),
+                      fontWeight: FontWeight.bold,
+                      fontSize: 13,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  // Impede escalonamento de privilégios na UI: um gestor só pode delegar
+                  // permissões que ele próprio possui (espelhando a validação do backend).
+                  ...StorePermission.values
+                      .where((p) => _access.allows(p))
+                      .map((perm) {
+                    final claimKey = StoreAccess.claimNameOf(perm);
+                    final checked = selectedPerms.contains(claimKey);
+                    return CheckboxListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      activeColor: const Color(0xFFD4AF37),
+                      checkColor: Colors.black,
+                      title: Text(
+                        StoreAccess.labelOf(perm),
+                        style: const TextStyle(color: Colors.white, fontSize: 12),
+                      ),
+                      value: checked,
+                      onChanged: (val) {
+                        setDialogState(() {
+                          if (val == true) {
+                            selectedPerms.add(claimKey);
+                          } else if (selectedPerms.length > 1) {
+                            selectedPerms.remove(claimKey);
+                          }
+                        });
+                      },
+                    );
+                  }),
+                ],
               ),
-              onPressed: () async {
-                try {
-                  await _adminService.saveEmployee(
-                    email: emailCtrl.text.trim(),
-                    name: nameCtrl.text.trim(),
-                    permissions: selectedPerms.toList(),
-                    password: passwordCtrl.text.isEmpty
-                        ? null
-                        : passwordCtrl.text,
-                  );
-                  if (!ctx.mounted) return;
-                  Navigator.pop(ctx);
-                  await _loadTeamAndAudit();
-                } catch (e) {
-                  if (!mounted) return;
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text('Erro ao salvar funcionário: $e'),
-                      backgroundColor: Colors.red.shade700,
-                    ),
-                  );
-                }
-              },
-              child: const Text('Salvar'),
             ),
-          ],
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancelar'),
+              ),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFFD4AF37),
+                  foregroundColor: Colors.black,
+                ),
+                onPressed: () async {
+                  try {
+                    await _adminService.saveEmployee(
+                      email: emailCtrl.text.trim(),
+                      name: nameCtrl.text.trim(),
+                      permissions: selectedPerms.toList(),
+                      password: passwordCtrl.text.isEmpty
+                          ? null
+                          : passwordCtrl.text,
+                    );
+                    if (!ctx.mounted) return;
+                    Navigator.pop(ctx);
+                    await _loadTeamAndAudit();
+                  } catch (e) {
+                    final msg = _friendlyAdminError(
+                      e,
+                      tag: 'Erro ao salvar funcionário',
+                      fallback:
+                          'Não foi possível salvar os dados do funcionário. Tente novamente.',
+                    );
+                    if (!mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(msg),
+                        backgroundColor: Colors.red.shade700,
+                      ),
+                    );
+                  }
+                },
+                child: const Text('Salvar'),
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
+}
+
+class _AdminDialogControllerOwner extends StatefulWidget {
+  const _AdminDialogControllerOwner({
+    required this.controllers,
+    required this.child,
+  });
+
+  final List<TextEditingController> controllers;
+  final Widget child;
+
+  @override
+  State<_AdminDialogControllerOwner> createState() =>
+      _AdminDialogControllerOwnerState();
+}
+
+class _AdminDialogControllerOwnerState
+    extends State<_AdminDialogControllerOwner> {
+  @override
+  void dispose() {
+    for (final controller in widget.controllers) {
+      controller.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }

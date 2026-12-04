@@ -1,6 +1,6 @@
 import 'package:firebase_auth/firebase_auth.dart';
 
-enum StoreRole { customer, owner, employee, unknown }
+enum StoreRole { owner, employee, unknown }
 
 /// Permissões administrativas e operacionais exclusivas da Barbearia MVP-v.
 enum StorePermission {
@@ -80,31 +80,6 @@ class StoreAccess {
   bool allows(StorePermission permission) =>
       isOwner || permissions.contains(permission);
 
-  /// Filtra as permissões do funcionário com base no documento vivo `barber_employees/{uid}`.
-  StoreAccess intersectWithEmployeeDoc(Map<String, dynamic>? employeeDoc) {
-    if (isOwner) return this;
-    if (!isEmployee || employeeDoc == null) return unknown;
-    if (employeeDoc['status'] != 'active') return unknown;
-
-    final rawDocPerms = employeeDoc['permissions'];
-    if (rawDocPerms is! List) return unknown;
-
-    final docPerms = rawDocPerms
-        .whereType<String>()
-        .map((name) => _permissionByClaim[name])
-        .whereType<StorePermission>()
-        .toSet();
-
-    final effective = permissions.intersection(docPerms);
-    if (effective.isEmpty) return unknown;
-
-    return StoreAccess._(
-      role: StoreRole.employee,
-      permissions: effective,
-      storeCode: storeCode,
-    );
-  }
-
   static Future<StoreAccess> forUser(
     User user, {
     bool forceRefresh = false,
@@ -113,6 +88,8 @@ class StoreAccess {
     return fromClaims(token.claims ?? const <String, dynamic>{});
   }
 
+  /// Extrai papel e permissões das Custom Claims apenas para controle visual de UI;
+  /// a autorização real é validada nas Cloud Functions e no `firestore.rules`.
   static StoreAccess fromClaims(Map<String, dynamic> claims) {
     final isEmployee = claims['employee'] == true;
     final isOwner = !isEmployee &&

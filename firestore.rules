@@ -51,20 +51,15 @@ service cloud.firestore {
     //
     // Collection: barber_appointments/{appointmentId}
     // Fields:
-    //   - Normally created by Cloud Function createBarbershopBooking (Admin SDK, bypasses rules)
-    //     with full payment fields; status/fields updated by staff with manageAppointments.
-    //   - Public (anonymous) client create is allowed ONLY with this restricted schema:
-    //       id: string (== document ID), serviceId: string, serviceName: string (== service.name),
-    //       servicePrice: number (== service.price), durationMinutes: int (== service.durationMinutes),
-    //       professionalId: string ('any' or active professional ID), professionalName: string,
-    //       clientName: string (2..120), clientPhone: string (8..20, digits/+()- space),
-    //       clientEmail: string email | null (optional), clientUid: string (== auth.uid) | null (optional),
-    //       date: string 'YYYY-MM-DD', timeSlot: string 'HH:mm',
-    //       status: 'pending_payment', paymentStatus: 'pending',
-    //       notes: string (<= 500) | null (optional), createdAt/updatedAt: timestamp (== request.time)
-    //     Payment/confirmation fields (depositAmount, remainingAmount, payment*, mercadoPago*, pix*,
-    //     remainingPaymentStatus, bookingAccessTokenHash, clientIp, history) are server-only.
-    //   - Public update: only cancel a pending booking (status pending_payment -> canceled + updatedAt).
+    //   - Created, rescheduled, and canceled by customers exclusively via Admin SDK Cloud Functions
+    //     (`createBarbershopBooking`, `rescheduleBarbershopBooking`, `cancelBarbershopBooking`);
+    //     public status checks use `checkBarbershopBookingStatus` with `bookingAccessToken`.
+    //   - Read (`get`, `list`): restricted to authorized barbershop staff (`viewAppointments`,
+    //     `manageAppointments`, `viewPayments`) or the authenticated customer who owns the
+    //     appointment (`clientUid == request.auth.uid` or verified `clientEmail`).
+    //   - Direct client `create` and `delete` are strictly forbidden (`false`).
+    //   - Direct `update`: restricted to staff with `manageAppointments` for operational status,
+    //     payment status, and history updates (`validStaffAppointmentUpdate`).
     //
     // Collection: barber_employees/{employeeUid}
     // Fields:
@@ -202,59 +197,23 @@ service cloud.firestore {
         );
     }
 
-    // Validação de agendamentos criados diretamente pelo cliente público (anônimo ou logado).
-    // Força status inicial pendente, bloqueia campos de pagamento/confirmação e amarra
-    // preço/duração/nome ao documento real do serviço ativo.
-    function validPublicAppointmentCreate(appointmentId, data) {
-      let svc = get(/databases/$(database)/documents/barber_services/$(data.serviceId)).data;
-      return data.keys().hasAll([
-          'id', 'serviceId', 'serviceName', 'servicePrice', 'durationMinutes',
-          'professionalId', 'professionalName', 'clientName', 'clientPhone',
-          'date', 'timeSlot', 'status', 'paymentStatus', 'createdAt', 'updatedAt'
+    // Validação de atualização administrativa de agendamentos pela equipe autorizada.
+    // Restringe alterações aos campos operacionais de status, pagamento e histórico,
+    // mantendo imutáveis preço, serviço, profissional, data/horário, PII e tokens.
+    function validStaffAppointmentUpdate(data) {
+      return data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'updatedAt', 'history', 'paymentStatus', 'remainingPaymentStatus'
         ])
-        && data.keys().hasOnly([
-          'id', 'serviceId', 'serviceName', 'servicePrice', 'durationMinutes',
-          'professionalId', 'professionalName', 'clientName', 'clientPhone',
-          'clientEmail', 'clientUid', 'date', 'timeSlot', 'status', 'paymentStatus',
-          'notes', 'createdAt', 'updatedAt'
-        ])
-        && data.id is string && data.id == appointmentId
-        && data.serviceId is string && data.serviceId.size() > 0 && data.serviceId.size() <= 120
-        && svc.isActive == true
-        && data.serviceName is string && data.serviceName == svc.name
-        && data.servicePrice is number && data.servicePrice == svc.price
-        && data.durationMinutes is int && data.durationMinutes == svc.durationMinutes
-        && data.professionalId is string && data.professionalId.size() > 0 && data.professionalId.size() <= 120
-        && data.professionalName is string && data.professionalName.size() > 0 && data.professionalName.size() <= 200
+        && data.status is string && data.status.size() > 0 && data.status.size() <= 64
         && (
-          data.professionalId == 'any'
-          || get(/databases/$(database)/documents/barber_professionals/$(data.professionalId)).data.isActive == true
+          !data.keys().hasAny(['updatedAt'])
+          || data.updatedAt == null
+          || (data.updatedAt is string && data.updatedAt.size() <= 64)
+          || data.updatedAt is timestamp
         )
-        && data.clientName is string && data.clientName.size() >= 2 && data.clientName.size() <= 120
-        && data.clientPhone is string && data.clientPhone.matches('^[0-9+() -]{8,20}$')
-        && (!data.keys().hasAny(['clientEmail']) || data.clientEmail == null
-          || (data.clientEmail is string && data.clientEmail.size() <= 254
-            && data.clientEmail.matches('^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$')))
-        && (!data.keys().hasAny(['clientUid']) || data.clientUid == null
-          || (signedIn() && data.clientUid == request.auth.uid))
-        && data.date is string && data.date.matches('^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$')
-        && data.timeSlot is string && data.timeSlot.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$')
-        && data.status == 'pending_payment'
-        && data.paymentStatus == 'pending'
-        && (!data.keys().hasAny(['notes']) || data.notes == null
-          || (data.notes is string && data.notes.size() <= 500))
-        && data.createdAt == request.time
-        && data.updatedAt == request.time;
-    }
-
-    // Única escrita pública permitida em agendamentos existentes: cancelar um agendamento
-    // ainda pendente de pagamento. Nenhum outro campo (preço, pagamento, PII) pode mudar.
-    function validPublicAppointmentCancel() {
-      return resource.data.status == 'pending_payment'
-        && resource.data.get('paymentStatus', 'pending') == 'pending'
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
-        && request.resource.data.status == 'canceled'
-        && request.resource.data.updatedAt == request.time;
+        && (!data.keys().hasAny(['history']) || data.history == null || (data.history is list && data.history.size() <= 200))
+        && (!data.keys().hasAny(['paymentStatus']) || data.paymentStatus == null || (data.paymentStatus is string && data.paymentStatus.size() <= 64))
+        && (!data.keys().hasAny(['remainingPaymentStatus']) || data.remainingPaymentStatus == null || (data.remainingPaymentStatus is string && data.remainingPaymentStatus.size() <= 64));
     }
 
     match /users/{uid} {
@@ -287,16 +246,16 @@ service cloud.firestore {
     }
 
     // Agendamentos (contêm PII de clientes — LGPD):
-    // - get público SOMENTE por ID do documento (ID aleatório retornado ao cliente na reserva);
-    //   listagem/consulta pública da coleção inteira é proibida para não expor dados de terceiros.
-    // - list: equipe autorizada, ou cliente logado consultando apenas os próprios agendamentos.
-    // - create público com esquema estrito (status pendente, sem campos de pagamento).
-    //   O fluxo recomendado continua sendo a Cloud Function `createBarbershopBooking` (Admin SDK).
-    // - update público: apenas cancelar um agendamento pendente; demais alterações só pela equipe.
+    // - get e list: restritos exclusivamente à equipe autorizada ou ao próprio cliente
+    //   autenticado titular do agendamento (por clientUid ou clientEmail verificado).
+    //   Consultas públicas de status ocorrem via Cloud Function `checkBarbershopBookingStatus`
+    //   mediante `bookingAccessToken`.
+    // - create: bloqueado via cliente; criação exclusivamente via `createBarbershopBooking` (Admin SDK).
+    // - update: restrito à equipe com `manageAppointments` (apenas campos operacionais de status/pagamento/histórico);
+    //   cancelamentos e remarcações de clientes ocorrem via `cancelBarbershopBooking` / `rescheduleBarbershopBooking`.
     // - delete: proibido para todos via cliente.
     match /barber_appointments/{appointmentId} {
-      allow get: if true;
-      allow list: if hasBarberPermission('viewAppointments')
+      allow get, list: if hasBarberPermission('viewAppointments')
         || hasBarberPermission('manageAppointments')
         || hasBarberPermission('viewPayments')
         || (signedIn() && resource.data.clientUid == request.auth.uid)
@@ -304,8 +263,8 @@ service cloud.firestore {
           && request.auth.token.get('email_verified', false) == true
           && request.auth.token.get('email', '') != ''
           && resource.data.clientEmail == request.auth.token.email.lower());
-      allow create: if validPublicAppointmentCreate(appointmentId, request.resource.data);
-      allow update: if hasBarberPermission('manageAppointments') || validPublicAppointmentCancel();
+      allow create: if false;
+      allow update: if hasBarberPermission('manageAppointments') && validStaffAppointmentUpdate(request.resource.data);
       allow delete: if false;
     }
 

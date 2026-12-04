@@ -4,7 +4,6 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
-// import 'package:firebase_app_check/firebase_app_check.dart'; // Mantido, mas o uso está comentado
 import 'firebase_options.dart';
 import 'config/client_config.dart';
 import 'core/app_identity.dart';
@@ -21,6 +20,7 @@ void main() async {
     options: DefaultFirebaseOptions.currentPlatform,
   );
 
+  // Emulador Android enxerga a máquina host via 10.0.2.2; Cloud Functions operam na região southamerica-east1.
   if (LocalDevConfig.useFirebaseEmulators) {
     try {
       final host = defaultTargetPlatform == TargetPlatform.android && !kIsWeb
@@ -31,32 +31,21 @@ void main() async {
           .useFirestoreEmulator(host, LocalDevConfig.firestorePort);
       FirebaseFunctions.instanceFor(region: 'southamerica-east1')
           .useFunctionsEmulator(host, LocalDevConfig.functionsPort);
-      debugPrint(
-        '[Firebase Emulators] Conectado: Auth (${LocalDevConfig.authPort}), Firestore (${LocalDevConfig.firestorePort}), Functions (${LocalDevConfig.functionsPort}) em $host',
-      );
+      if (kDebugMode) {
+        debugPrint(
+          '[Firebase Emulators] Conectado: Auth (${LocalDevConfig.authPort}), Firestore (${LocalDevConfig.firestorePort}), Functions (${LocalDevConfig.functionsPort}) em $host',
+        );
+      }
     } catch (e) {
-      debugPrint('[Firebase Emulators] Aviso ao configurar emuladores: $e');
+      if (kDebugMode) {
+        debugPrint('[Firebase Emulators] Aviso ao configurar emuladores: $e');
+      }
     }
-  } else {
+  } else if (kDebugMode) {
     debugPrint(
-        '[Firebase] Conectado diretamente ao projeto de produção (Blaze).');
-  }
-
-  // APP CHECK COMENTADO PARA EVITAR BLOQUEIO NO AMBIENTE WEB (LOCALHOST)
-  /*
-  try {
-    await FirebaseAppCheck.instance.activate(
-      androidProvider: AndroidProvider.debug,
-      appleProvider: AppleProvider.debug,
-      webProvider:
-          ReCaptchaEnterpriseProvider('B4190C2B-86F2-4A22-A6DB-99BE51B776E8F'),
+      '[Firebase] Conectado diretamente ao projeto de produção (Blaze).',
     );
-    debugPrint(
-        '[AppCheck] Firebase App Check ativado com configuração de debug.');
-  } catch (e) {
-    debugPrint('[AppCheck] Falha ao ativar Firebase App Check: $e');
   }
-  */
 
   runApp(const StoreApp());
 }

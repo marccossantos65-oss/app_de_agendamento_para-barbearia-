@@ -35,7 +35,9 @@ class GoogleAuthService {
         return await FirebaseAuth.instance.signInWithCredential(credential);
       }
     } catch (e) {
-      debugPrint('[GoogleAuthService] Erro ao autenticar com Google: $e');
+      if (kDebugMode) {
+        debugPrint('[GoogleAuthService] Erro ao autenticar com Google: $e');
+      }
       rethrow;
     }
   }
@@ -48,7 +50,9 @@ class GoogleAuthService {
       }
       await FirebaseAuth.instance.signOut();
     } catch (e) {
-      debugPrint('[GoogleAuthService] Erro ao deslogar: $e');
+      if (kDebugMode) {
+        debugPrint('[GoogleAuthService] Erro ao deslogar: $e');
+      }
     }
   }
 }

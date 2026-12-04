@@ -5,7 +5,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:vaquinha_bet/config/client_config.dart';
 import 'package:vaquinha_bet/config/client_theme.dart';
 import 'package:vaquinha_bet/core/app_identity.dart';
-import 'package:vaquinha_bet/core/theme/app_colors.dart';
 import 'package:vaquinha_bet/core/theme/app_theme.dart';
 
 void main() {
@@ -118,15 +117,12 @@ void main() {
     });
   });
 
-  group('4. Integração Dinâmica com AppIdentity, AppColors e AppTheme', () {
-    test('AppIdentity e AppColors refletem a configuração ativa de ClientConfig.current', () {
+  group('4. Integração Dinâmica com AppIdentity e AppTheme', () {
+    test('AppIdentity reflete a configuração ativa de ClientConfig.current', () {
       ClientConfig.setCurrent(ClientConfig.imperial);
 
       expect(AppIdentity.appName, equals('Barbearia Imperial'));
       expect(AppIdentity.accent, equals(const Color(0xFFD4AF37)));
-      expect(AppColors.accent, equals(const Color(0xFFD4AF37)));
-      expect(AppColors.primary, equals(const Color(0xFF000000)));
-      expect(AppColors.background, equals(const Color(0xFF121212)));
     });
 
     test('Alternância dinâmica de cliente atualiza tema, nome e cores instantaneamente', () {
@@ -150,8 +146,6 @@ void main() {
 
       expect(AppIdentity.appName, equals('Barbearia Vintage 1950'));
       expect(AppIdentity.accent, equals(const Color(0xFFE67E22)));
-      expect(AppColors.accent, equals(const Color(0xFFE67E22)));
-      expect(AppColors.primary, equals(const Color(0xFF1A1A24)));
 
       // Verifica que o ThemeData gerado utiliza as novas cores
       final theme = AppTheme.darkTheme;

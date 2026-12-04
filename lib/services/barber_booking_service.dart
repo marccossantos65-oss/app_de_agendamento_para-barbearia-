@@ -84,35 +84,6 @@ class BookingStatusResult {
   final String? pixCopyPaste;
   final String? pixQrCodeBase64;
   final DateTime? expiresAt;
-
-  BarberAppointment toAppointment({String? bookingAccessToken}) {
-    final price = servicePrice ?? 0.0;
-    final dep = depositAmount ?? (price * 0.30);
-    final rem = remainingAmount ?? (price - dep);
-    return BarberAppointment(
-      id: appointmentId,
-      serviceId: serviceId ?? '',
-      serviceName: serviceName ?? 'Serviço',
-      servicePrice: price,
-      durationMinutes: durationMinutes ?? 30,
-      depositAmount: dep,
-      remainingAmount: rem,
-      professionalId: professionalId ?? '',
-      professionalName: professionalName ?? 'Barbeiro',
-      clientName: clientName ?? 'Cliente',
-      clientPhone: '',
-      date: date ?? '',
-      timeSlot: timeSlot ?? '',
-      status: status,
-      paymentStatus: paymentStatus,
-      pixCopyPaste: pixCopyPaste,
-      pixQrCode: pixQrCodeBase64,
-      paymentExpiresAt: expiresAt,
-      bookingAccessToken: bookingAccessToken,
-      paymentProviderConfigured:
-          pixCopyPaste != null && pixCopyPaste!.trim().isNotEmpty,
-    );
-  }
 }
 
 /// Serviço responsável pelo fluxo seguro de agendamentos da barbearia.
@@ -235,8 +206,9 @@ class BarberBookingService {
   /// Indica se a última carga de profissionais usou a equipe de DEMONSTRAÇÃO.
   bool professionalsFromDemoFallback = false;
 
-  /// `true` quando qualquer dado exibido é fictício (fallback de demonstração).
-  /// Nesse estado, a criação de agendamentos é bloqueada.
+  /// Atua em modo *fail-closed* quando o Firestore está indisponível e a tela
+  /// exibe dados de demonstração, bloqueando `getAvailableTimeSlots` e
+  /// `createAppointment` para impedir a geração de reservas fantasma.
   bool get isUsingDemoData =>
       servicesFromDemoFallback || professionalsFromDemoFallback;
 
@@ -254,26 +226,34 @@ class BarberBookingService {
             .map((doc) => BarberService.fromMap(doc.data(), doc.id))
             .toList();
       }
-      debugPrint(
-        '[BarberBookingService] barber_services sem documentos com '
-        'isActive == true. Usando catálogo de DEMONSTRAÇÃO (dados fictícios).',
-      );
+      if (kDebugMode) {
+        debugPrint(
+          '[BarberBookingService] barber_services sem documentos com '
+          'isActive == true. Usando catálogo de DEMONSTRAÇÃO (dados fictícios).',
+        );
+      }
     } on TimeoutException {
-      debugPrint(
-        '[BarberBookingService] Timeout (${firestoreTimeout.inSeconds}s) ao '
-        'consultar barber_services. O Firestore/Emulator (porta 8080) está '
-        'ativo? Usando catálogo de DEMONSTRAÇÃO (dados fictícios).',
-      );
+      if (kDebugMode) {
+        debugPrint(
+          '[BarberBookingService] Timeout (${firestoreTimeout.inSeconds}s) ao '
+          'consultar barber_services. O Firestore/Emulator (porta 8080) está '
+          'ativo? Usando catálogo de DEMONSTRAÇÃO (dados fictícios).',
+        );
+      }
     } on FirebaseException catch (e) {
-      debugPrint(
-        '[BarberBookingService] Erro Firestore em barber_services '
-        '(${e.code}): ${e.message}. Usando catálogo de DEMONSTRAÇÃO.',
-      );
+      if (kDebugMode) {
+        debugPrint(
+          '[BarberBookingService] Erro Firestore em barber_services '
+          '(${e.code}): ${e.message}. Usando catálogo de DEMONSTRAÇÃO.',
+        );
+      }
     } catch (e) {
-      debugPrint(
-        '[BarberBookingService] Erro inesperado em barber_services: $e. '
-        'Usando catálogo de DEMONSTRAÇÃO.',
-      );
+      if (kDebugMode) {
+        debugPrint(
+          '[BarberBookingService] Erro inesperado em barber_services: $e. '
+          'Usando catálogo de DEMONSTRAÇÃO.',
+        );
+      }
     }
     servicesFromDemoFallback = true;
     return BarberService.defaultServices();
@@ -293,26 +273,34 @@ class BarberBookingService {
             .map((doc) => BarberProfessional.fromMap(doc.data(), doc.id))
             .toList();
       }
-      debugPrint(
-        '[BarberBookingService] barber_professionals sem documentos com '
-        'isActive == true. Usando equipe de DEMONSTRAÇÃO (dados fictícios).',
-      );
+      if (kDebugMode) {
+        debugPrint(
+          '[BarberBookingService] barber_professionals sem documentos com '
+          'isActive == true. Usando equipe de DEMONSTRAÇÃO (dados fictícios).',
+        );
+      }
     } on TimeoutException {
-      debugPrint(
-        '[BarberBookingService] Timeout (${firestoreTimeout.inSeconds}s) ao '
-        'consultar barber_professionals. O Firestore/Emulator (porta 8080) '
-        'está ativo? Usando equipe de DEMONSTRAÇÃO (dados fictícios).',
-      );
+      if (kDebugMode) {
+        debugPrint(
+          '[BarberBookingService] Timeout (${firestoreTimeout.inSeconds}s) ao '
+          'consultar barber_professionals. O Firestore/Emulator (porta 8080) '
+          'está ativo? Usando equipe de DEMONSTRAÇÃO (dados fictícios).',
+        );
+      }
     } on FirebaseException catch (e) {
-      debugPrint(
-        '[BarberBookingService] Erro Firestore em barber_professionals '
-        '(${e.code}): ${e.message}. Usando equipe de DEMONSTRAÇÃO.',
-      );
+      if (kDebugMode) {
+        debugPrint(
+          '[BarberBookingService] Erro Firestore em barber_professionals '
+          '(${e.code}): ${e.message}. Usando equipe de DEMONSTRAÇÃO.',
+        );
+      }
     } catch (e) {
-      debugPrint(
-        '[BarberBookingService] Erro inesperado em barber_professionals: $e. '
-        'Usando equipe de DEMONSTRAÇÃO.',
-      );
+      if (kDebugMode) {
+        debugPrint(
+          '[BarberBookingService] Erro inesperado em barber_professionals: $e. '
+          'Usando equipe de DEMONSTRAÇÃO.',
+        );
+      }
     }
     professionalsFromDemoFallback = true;
     return BarberProfessional.defaultProfessionals();
@@ -350,9 +338,11 @@ class BarberBookingService {
         'Resposta inválida ao consultar a agenda no servidor.',
       );
     } catch (e) {
-      debugPrint(
-        '[BarberBookingService] getBarbershopAvailableSlots falhou ($e).',
-      );
+      if (kDebugMode) {
+        debugPrint(
+          '[BarberBookingService] getBarbershopAvailableSlots falhou ($e).',
+        );
+      }
       throw _mapBackendError(
         e,
         fallbackMessage:
@@ -379,10 +369,12 @@ class BarberBookingService {
         '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
 
     if (isUsingDemoData) {
-      debugPrint(
-        '[BarberBookingService] Agendamento bloqueado: serviços/profissionais '
-        'exibidos são dados de DEMONSTRAÇÃO, não carregados do Firestore.',
-      );
+      if (kDebugMode) {
+        debugPrint(
+          '[BarberBookingService] Agendamento bloqueado: serviços/profissionais '
+          'exibidos são dados de DEMONSTRAÇÃO, não carregados do Firestore.',
+        );
+      }
       throw const DemoDataBookingException();
     }
 
@@ -445,7 +437,9 @@ class BarberBookingService {
         notes: notes,
       );
     } catch (e) {
-      debugPrint('[BarberBookingService] createBarbershopBooking falhou: $e');
+      if (kDebugMode) {
+        debugPrint('[BarberBookingService] createBarbershopBooking falhou: $e');
+      }
       throw _mapBackendError(
         e,
         fallbackMessage:
@@ -492,9 +486,11 @@ class BarberBookingService {
             : null,
       );
     } catch (e) {
-      debugPrint(
-        '[BarberBookingService] checkBarbershopBookingStatus falhou ($e).',
-      );
+      if (kDebugMode) {
+        debugPrint(
+          '[BarberBookingService] checkBarbershopBookingStatus falhou ($e).',
+        );
+      }
       throw _mapBackendError(
         e,
         fallbackMessage:
@@ -519,7 +515,9 @@ class BarberBookingService {
           'reason': reason.trim(),
       });
     } catch (e) {
-      debugPrint('[BarberBookingService] cancelBarbershopBooking falhou: $e');
+      if (kDebugMode) {
+        debugPrint('[BarberBookingService] cancelBarbershopBooking falhou: $e');
+      }
       throw _mapBackendError(
         e,
         fallbackMessage:
@@ -555,9 +553,11 @@ class BarberBookingService {
       });
       return result;
     } catch (e) {
-      debugPrint(
-        '[BarberBookingService] rescheduleBarbershopBooking falhou: $e',
-      );
+      if (kDebugMode) {
+        debugPrint(
+          '[BarberBookingService] rescheduleBarbershopBooking falhou: $e',
+        );
+      }
       throw _mapBackendError(
         e,
         fallbackMessage:

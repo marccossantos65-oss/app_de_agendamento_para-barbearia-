@@ -325,7 +325,8 @@ class ClientConfig {
     _current = config;
   }
 
-  /// Restaura a configuração padrão (Barbearia Imperial).
+  /// Restaura a configuração padrão (Barbearia Imperial) em suítes de teste.
+  @visibleForTesting
   static void resetToDefault() {
     _current = imperial;
   }

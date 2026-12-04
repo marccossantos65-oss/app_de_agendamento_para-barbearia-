@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -25,7 +26,6 @@ class _BarbershopLandingScreenState extends State<BarbershopLandingScreen> {
   final _bookingService = BarberBookingService();
   BarbershopInfo get _info => ClientConfig.current.barbershopInfo;
 
-  // Dados carregados
   List<BarberService> _services = [];
   List<BarberProfessional> _professionals = [];
   List<String> _availableSlots = [];
@@ -34,13 +34,11 @@ class _BarbershopLandingScreenState extends State<BarbershopLandingScreen> {
   bool _loadingSlots = false;
   bool _submitting = false;
 
-  // Seleções do formulário
   BarberService? _selectedService;
   BarberProfessional? _selectedProfessional; // null = qualquer barbeiro
   DateTime _selectedDate = DateTime.now();
   String? _selectedTimeSlot;
 
-  // Controllers dos dados do cliente
   final _nameController = TextEditingController();
   final _phoneController = TextEditingController();
   final _formKey = GlobalKey<FormState>();
@@ -75,10 +73,12 @@ class _BarbershopLandingScreenState extends State<BarbershopLandingScreen> {
       services = results[0] as List<BarberService>;
       professionals = results[1] as List<BarberProfessional>;
     } catch (e) {
-      debugPrint(
-        '[BarbershopLanding] Falha ao carregar dados iniciais: $e. '
-        'Exibindo dados de DEMONSTRAÇÃO.',
-      );
+      if (kDebugMode) {
+        debugPrint(
+          '[BarbershopLanding] Falha ao carregar dados iniciais: $e. '
+          'Exibindo dados de DEMONSTRAÇÃO.',
+        );
+      }
       _bookingService.servicesFromDemoFallback = true;
       _bookingService.professionalsFromDemoFallback = true;
       services = BarberService.defaultServices();
@@ -100,10 +100,12 @@ class _BarbershopLandingScreenState extends State<BarbershopLandingScreen> {
     if (!mounted) return;
 
     if (_bookingService.isUsingDemoData) {
-      debugPrint(
-        '[BarbershopLanding] Exibindo dados de DEMONSTRAÇÃO (não são dados '
-        'reais do Firestore). Agendamentos ficam bloqueados.',
-      );
+      if (kDebugMode) {
+        debugPrint(
+          '[BarbershopLanding] Exibindo dados de DEMONSTRAÇÃO (não são dados '
+          'reais do Firestore). Agendamentos ficam bloqueados.',
+        );
+      }
       _showToast(
         'Modo demonstração: não foi possível carregar os dados reais da '
         'barbearia. Agendamentos indisponíveis no momento.',
@@ -136,7 +138,9 @@ class _BarbershopLandingScreenState extends State<BarbershopLandingScreen> {
     } on BarberBackendException catch (e) {
       errorMsg = e.message;
     } catch (e) {
-      debugPrint('[BarbershopLanding] Falha ao carregar horários: $e');
+      if (kDebugMode) {
+        debugPrint('[BarbershopLanding] Falha ao carregar horários: $e');
+      }
       errorMsg =
           'Não foi possível verificar a agenda real no servidor. Tente novamente.';
     } finally {
@@ -192,6 +196,8 @@ class _BarbershopLandingScreenState extends State<BarbershopLandingScreen> {
     );
   }
 
+  /// Compara `DateTime.weekday` (ISO-8601 no Dart: 1 = Segunda .. 7 = Domingo)
+  /// com a lista `workDays` do profissional validada no backend.
   bool _isWorkingDayForSelection(DateTime date) {
     final prof = _selectedProfessional;
     if (prof != null) {
@@ -209,7 +215,10 @@ class _BarbershopLandingScreenState extends State<BarbershopLandingScreen> {
         if (cred == null || cred.user == null) return;
         user = cred.user;
       } catch (e) {
-        _showToast('Falha no login com Google: $e');
+        if (kDebugMode) {
+          debugPrint('[BarbershopLanding] Falha no login com Google: $e');
+        }
+        _showToast('Não foi possível entrar com o Google. Tente novamente.');
         return;
       }
     }
@@ -318,13 +327,17 @@ class _BarbershopLandingScreenState extends State<BarbershopLandingScreen> {
                           );
                         }
                         if (snapshot.hasError) {
-                          return Center(
+                          if (kDebugMode) {
+                            debugPrint(
+                              '[BarbershopLanding] Erro ao carregar reservas: ${snapshot.error}',
+                            );
+                          }
+                          return const Center(
                             child: Padding(
-                              padding: const EdgeInsets.all(24.0),
+                              padding: EdgeInsets.all(24.0),
                               child: Text(
-                                'Erro ao carregar reservas: ${snapshot.error}',
-                                style:
-                                    const TextStyle(color: Colors.redAccent),
+                                'Não foi possível carregar suas reservas no momento. Tente novamente.',
+                                style: TextStyle(color: Colors.redAccent),
                                 textAlign: TextAlign.center,
                               ),
                             ),
@@ -525,8 +538,11 @@ class _BarbershopLandingScreenState extends State<BarbershopLandingScreen> {
           list.add(BarberAppointment.fromMap(doc.data(), doc.id));
         }
       } catch (e) {
-        debugPrint(
-            '[BarbershopLanding] Erro ao buscar agendamentos por email: $e');
+        if (kDebugMode) {
+          debugPrint(
+            '[BarbershopLanding] Erro ao buscar agendamentos por email: $e',
+          );
+        }
       }
     }
 
@@ -541,7 +557,11 @@ class _BarbershopLandingScreenState extends State<BarbershopLandingScreen> {
         }
       }
     } catch (e) {
-      debugPrint('[BarbershopLanding] Erro ao buscar agendamentos por uid: $e');
+      if (kDebugMode) {
+        debugPrint(
+          '[BarbershopLanding] Erro ao buscar agendamentos por uid: $e',
+        );
+      }
     }
 
     list.sort((a, b) {
@@ -576,7 +596,10 @@ class _BarbershopLandingScreenState extends State<BarbershopLandingScreen> {
         }
         user = cred.user;
       } catch (e) {
-        _showToast('Falha na autenticação com Google: $e');
+        if (kDebugMode) {
+          debugPrint('[BarbershopLanding] Falha na autenticação com Google: $e');
+        }
+        _showToast('Não foi possível autenticar com o Google. Tente novamente.');
         return;
       }
     }
@@ -606,7 +629,6 @@ class _BarbershopLandingScreenState extends State<BarbershopLandingScreen> {
       if (!mounted) return;
       setState(() => _submitting = false);
 
-      // Redireciona para a tela de pagamento do sinal (30%)
       Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => BookingPaymentScreen(
@@ -624,10 +646,12 @@ class _BarbershopLandingScreenState extends State<BarbershopLandingScreen> {
       setState(() => _submitting = false);
       _showToast(e.message);
     } catch (e) {
-      debugPrint('[BarbershopLanding] Erro ao criar agendamento: $e');
+      if (kDebugMode) {
+        debugPrint('[BarbershopLanding] Erro ao criar agendamento: $e');
+      }
       if (!mounted) return;
       setState(() => _submitting = false);
-      _showToast('Erro ao criar agendamento: $e');
+      _showToast('Não foi possível concluir o agendamento. Tente novamente.');
     }
   }
 
@@ -641,7 +665,6 @@ class _BarbershopLandingScreenState extends State<BarbershopLandingScreen> {
             )
           : CustomScrollView(
               slivers: [
-                // Top App Bar com foto da barbearia ocupando o fundo principal (Hero)
                 SliverAppBar(
                   expandedHeight: 280,
                   pinned: true,
@@ -720,7 +743,6 @@ class _BarbershopLandingScreenState extends State<BarbershopLandingScreen> {
                     background: Stack(
                       fit: StackFit.expand,
                       children: [
-                        // Foto de fundo principal da barbearia
                         Image.network(
                           _info.bannerUrl,
                           fit: BoxFit.cover,
@@ -732,7 +754,6 @@ class _BarbershopLandingScreenState extends State<BarbershopLandingScreen> {
                             ),
                           ),
                         ),
-                        // Gradiente escuro para legibilidade perfeita
                         Container(
                           decoration: BoxDecoration(
                             gradient: LinearGradient(
@@ -746,7 +767,6 @@ class _BarbershopLandingScreenState extends State<BarbershopLandingScreen> {
                             ),
                           ),
                         ),
-                        // Logo e Apresentação
                         Positioned(
                           top: 80,
                           left: 20,
@@ -791,7 +811,6 @@ class _BarbershopLandingScreenState extends State<BarbershopLandingScreen> {
                   ),
                 ),
 
-                // Conteúdo Principal
                 SliverToBoxAdapter(
                   child: Center(
                     child: ConstrainedBox(
@@ -801,23 +820,14 @@ class _BarbershopLandingScreenState extends State<BarbershopLandingScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            // Botões rápidos de contato (Instagram, WhatsApp e Localização)
                             _buildQuickActionButtons(),
                             const SizedBox(height: 24),
-
-                            // Formulário de Agendamento em Destaque
                             _buildBookingForm(),
                             const SizedBox(height: 32),
-
-                            // Seção informativa de serviços e catálogo
                             _buildServicesShowcase(),
                             const SizedBox(height: 32),
-
-                            // Seção Sobre e Localização
                             _buildLocationSection(),
                             const SizedBox(height: 40),
-
-                            // Rodapé
                             Center(
                               child: Text(
                                 '© 2026 ${_info.name} • Agendamentos Online',
@@ -950,7 +960,6 @@ class _BarbershopLandingScreenState extends State<BarbershopLandingScreen> {
             ),
             const Divider(color: Colors.white12, height: 28),
 
-            // 1. Escolha do Serviço
             _buildSectionTitle('1. Escolha o Serviço'),
             const SizedBox(height: 10),
             Column(
@@ -1030,14 +1039,12 @@ class _BarbershopLandingScreenState extends State<BarbershopLandingScreen> {
             ),
             const SizedBox(height: 20),
 
-            // 2. Escolha do Profissional
             _buildSectionTitle('2. Escolha o Barbeiro'),
             const SizedBox(height: 10),
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: Row(
                 children: [
-                  // Opção "Qualquer barbeiro"
                   _buildProfessionalChip(
                     name: 'Qualquer Barbeiro',
                     isSelected: _selectedProfessional == null,
@@ -1062,7 +1069,6 @@ class _BarbershopLandingScreenState extends State<BarbershopLandingScreen> {
             ),
             const SizedBox(height: 20),
 
-            // 3. Escolha da Data
             _buildSectionTitle('3. Escolha o Dia'),
             const SizedBox(height: 10),
             SingleChildScrollView(
@@ -1133,7 +1139,6 @@ class _BarbershopLandingScreenState extends State<BarbershopLandingScreen> {
             ),
             const SizedBox(height: 20),
 
-            // 4. Horários Disponíveis
             _buildSectionTitle('4. Horários Disponíveis'),
             const SizedBox(height: 10),
             if (_loadingSlots)
@@ -1216,7 +1221,6 @@ class _BarbershopLandingScreenState extends State<BarbershopLandingScreen> {
               ),
             const SizedBox(height: 24),
 
-            // 5. Dados do Cliente
             _buildSectionTitle('5. Seus Dados'),
             const SizedBox(height: 10),
             TextFormField(
@@ -1256,7 +1260,6 @@ class _BarbershopLandingScreenState extends State<BarbershopLandingScreen> {
             ),
             const SizedBox(height: 20),
 
-            // Resumo do Pagamento do Sinal (30%)
             if (_selectedService != null) ...[
               Container(
                 padding: const EdgeInsets.all(14),
@@ -1317,7 +1320,6 @@ class _BarbershopLandingScreenState extends State<BarbershopLandingScreen> {
               const SizedBox(height: 20),
             ],
 
-            // Botão Principal de Ação
             SizedBox(
               width: double.infinity,
               height: 52,
@@ -1344,7 +1346,7 @@ class _BarbershopLandingScreenState extends State<BarbershopLandingScreen> {
                   ),
                 ),
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFFD4AF37), // Dourado
+                  backgroundColor: const Color(0xFFD4AF37),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12),
                   ),

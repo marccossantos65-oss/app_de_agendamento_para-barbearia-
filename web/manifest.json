@@ -1,11 +1,11 @@
 {
-    "name": "vaquinha_bet",
-    "short_name": "vaquinha_bet",
+    "name": "Barbearia Imperial",
+    "short_name": "Barbearia Imperial",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#121212",
+    "theme_color": "#000000",
+    "description": "Barbearia Imperial — Tradição, estilo e o melhor atendimento para você.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

@@ -81,26 +81,5 @@ void main() {
       expect(access.isOwner, isFalse);
       expect(access.allows(StorePermission.manageEmployees), isFalse);
     });
-
-    test('intersectWithEmployeeDoc revokes access when employee doc is revoked or missing', () {
-      final claimAccess = StoreAccess.fromClaims(<String, dynamic>{
-        'employee': true,
-        'permissions': ['viewAppointments', 'manageServices'],
-      });
-
-      final revoked = claimAccess.intersectWithEmployeeDoc(<String, dynamic>{
-        'status': 'revoked',
-        'permissions': ['viewAppointments', 'manageServices'],
-      });
-      expect(revoked.canAccessAdminPanel, isFalse);
-
-      final narrowed = claimAccess.intersectWithEmployeeDoc(<String, dynamic>{
-        'status': 'active',
-        'permissions': ['viewAppointments'],
-      });
-      expect(narrowed.canAccessAdminPanel, isTrue);
-      expect(narrowed.allows(StorePermission.viewAppointments), isTrue);
-      expect(narrowed.allows(StorePermission.manageServices), isFalse);
-    });
   });
 }

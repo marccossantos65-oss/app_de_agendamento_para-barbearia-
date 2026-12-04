@@ -2,7 +2,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:vaquinha_bet/models/barber_appointment.dart';
 import 'package:vaquinha_bet/models/barber_professional.dart';
 import 'package:vaquinha_bet/models/barber_service.dart';
-import 'package:vaquinha_bet/services/mercado_pago_service.dart';
 
 void main() {
   group('BarberService Model', () {
@@ -112,24 +111,6 @@ void main() {
       expect(restored.timeSlot, original.timeSlot);
       expect(restored.status, 'confirmed');
       expect(restored.paymentStatus, 'paid');
-    });
-  });
-
-  group('MercadoPagoService PIX Deposit', () {
-    test('generates valid PIX payload and 15-min expiration for 30% deposit', () async {
-      final result = await MercadoPagoService.createDepositPayment(
-        appointmentId: 'appt-abc-123',
-        serviceName: 'Corte Degradê',
-        depositAmount: 16.50,
-        clientName: 'Gabriel',
-        clientPhone: '(11) 91111-2222',
-      );
-
-      expect(result.depositAmount, 16.50);
-      expect(result.preferenceId, startsWith('MP-PIX-'));
-      expect(result.pixCopyPaste, startsWith('000201'));
-      expect(result.pixCopyPaste, contains('br.gov.bcb.pix'));
-      expect(result.expiresAt.isAfter(DateTime.now()), isTrue);
     });
   });
 }

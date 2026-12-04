@@ -181,8 +181,11 @@ class BarbershopAdminService {
         'createdAt': DateTime.now().toIso8601String(),
       });
     } catch (e) {
-      debugPrint(
-          '[BarbershopAdminService] Falha ao gravar log de auditoria: $e');
+      if (kDebugMode) {
+        debugPrint(
+          '[BarbershopAdminService] Falha ao gravar log de auditoria: $e',
+        );
+      }
     }
   }
 
@@ -358,22 +361,6 @@ class BarbershopAdminService {
     return list;
   }
 
-  /// Consulta todos os agendamentos recentes.
-  Future<List<BarberAppointment>> getAllAppointments({int limit = 50}) async {
-    final snapshot = await _appointmentsCollection.limit(limit).get();
-
-    final list = snapshot.docs
-        .map((doc) => BarberAppointment.fromMap(doc.data(), doc.id))
-        .toList();
-
-    list.sort((a, b) {
-      final dateComp = b.date.compareTo(a.date);
-      if (dateComp != 0) return dateComp;
-      return a.timeSlot.compareTo(b.timeSlot);
-    });
-    return list;
-  }
-
   /// Calcula as métricas reais consolidadas a partir dos documentos em `barber_appointments`.
   Future<BarberDashboardMetrics> getDashboardMetrics() async {
     final snapshot = await _appointmentsCollection.get();
@@ -385,8 +372,7 @@ class BarbershopAdminService {
     final totalAppointments = appointments.length;
     final totalRevenue = appointments.fold<double>(
       0.0,
-      // ignore: avoid_types_as_parameter_names
-      (sum, appt) => sum + appt.servicePrice,
+      (total, appt) => total + appt.servicePrice,
     );
     final confirmedOrCompletedCount = appointments
         .where((appt) => appt.isConfirmed || appt.isCompleted)
@@ -512,8 +498,8 @@ class BarbershopAdminService {
     await saveService(updated);
   }
 
-  /// Exclui um serviço permanentemente somente se não possuir agendamentos vinculados;
-  /// caso possua histórico de agendamentos, desativa (`isActive: false`) para preservar integridade.
+  /// Aplica *hard-delete* somente quando não há agendamentos vinculados ao serviço;
+  /// caso contrário, aplica *soft-delete* (`isActive: false`) para preservar o histórico financeiro e de agenda.
   Future<SafeCatalogDeleteResult> deleteOrDeactivateService(
     BarberService service,
   ) async {
@@ -548,11 +534,6 @@ class BarbershopAdminService {
       deactivatedInstead: false,
       message: 'Serviço excluído com sucesso.',
     );
-  }
-
-  /// Exclui um serviço diretamente por ID.
-  Future<void> deleteService(String serviceId) async {
-    await _servicesCollection.doc(serviceId).delete();
   }
 
   /// Salva ou atualiza um profissional da barbearia com validação prévia compatível com Firestore Rules.
@@ -596,8 +577,8 @@ class BarbershopAdminService {
     await saveProfessional(updated);
   }
 
-  /// Exclui um profissional permanentemente somente se não possuir agendamentos vinculados;
-  /// caso possua histórico, desativa (`isActive: false`) para preservar integridade.
+  /// Aplica *hard-delete* somente quando não há agendamentos vinculados ao profissional;
+  /// caso contrário, aplica *soft-delete* (`isActive: false`) para não quebrar referências históricas.
   Future<SafeCatalogDeleteResult> deleteOrDeactivateProfessional(
     BarberProfessional professional,
   ) async {

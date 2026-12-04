@@ -24,18 +24,6 @@
       ],
       "source": "functions",
       "runtime": "nodejs24"
-    },
-    {
-      "source": "y",
-      "codebase": "functions",
-      "disallowLegacyRuntimeConfig": true,
-      "ignore": [
-        "node_modules",
-        ".git",
-        "firebase-debug.log",
-        "firebase-debug.*.log",
-        "*.local"
-      ]
     }
   ],
   "firestore": {

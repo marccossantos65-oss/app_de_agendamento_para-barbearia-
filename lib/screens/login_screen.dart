@@ -2,9 +2,7 @@ import 'package:flutter/material.dart';
 import '../services/google_auth_service.dart';
 
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key, this.onAuthenticated});
-
-  final VoidCallback? onAuthenticated;
+  const LoginScreen({super.key});
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -21,12 +19,7 @@ class _LoginScreenState extends State<LoginScreen> {
     });
 
     try {
-      final credential = await GoogleAuthService.signInWithGoogle();
-      if (!mounted) return;
-      if (credential != null && credential.user != null) {
-        widget.onAuthenticated?.call();
-        // O AuthGate redireciona automaticamente para AuthenticatedScreen
-      }
+      await GoogleAuthService.signInWithGoogle();
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -126,13 +119,10 @@ class _LoginScreenState extends State<LoginScreen> {
                             height: 20,
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
-                        : Image.network(
-                            'https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg',
-                            height: 22,
-                            errorBuilder: (_, __, ___) => const Icon(
-                              Icons.login,
-                              color: Colors.black87,
-                            ),
+                        : const Icon(
+                            Icons.login,
+                            size: 22,
+                            color: Colors.black87,
                           ),
                     label: Text(
                       _isLoading ? 'Conectando…' : 'Entrar com o Google',

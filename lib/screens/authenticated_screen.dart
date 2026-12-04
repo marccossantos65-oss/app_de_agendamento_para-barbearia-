@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -30,12 +31,17 @@ class AuthenticatedScreen extends StatelessWidget {
         }
 
         if (snapshot.hasError) {
-          return _AuthenticatedScaffold(
+          if (kDebugMode) {
+            debugPrint(
+              '[AuthenticatedScreen] Erro ao verificar sessão administrativa: ${snapshot.error}',
+            );
+          }
+          return const _AuthenticatedScaffold(
             child: _AccessMessage(
               icon: Icons.error_outline,
               title: 'Erro de Verificação',
               message:
-                  'Não foi possível verificar suas permissões: ${snapshot.error}',
+                  'Não foi possível verificar suas permissões no momento. Tente novamente.',
             ),
           );
         }
@@ -60,43 +66,14 @@ class AuthenticatedScreen extends StatelessWidget {
 }
 
 Future<_AuthenticatedSession> _loadSession(User user) async {
-  // 1. Verifica Custom Claims (proprietário ou staff no Firebase Auth)
+  // Força `getIdTokenResult(true)` para renovar o JWT imediatamente ao abrir o painel,
+  // garantindo que concessões ou revogações recentes de Custom Claims entrem em vigor na hora.
   final access = await StoreAccess.forUser(user, forceRefresh: true);
   if (access.isOwner || access.canAccessAdminPanel) {
     return _AuthenticatedSession(access: access, isCustomer: false);
   }
 
-  // 2. Verifica se o e-mail ou UID está registrado na coleção 'admins' do Firestore
-  try {
-    final email = user.email?.trim().toLowerCase();
-    if (email != null && email.isNotEmpty) {
-      final adminDocByEmail = await FirebaseFirestore.instance
-          .collection('admins')
-          .doc(email)
-          .get();
-      if (adminDocByEmail.exists) {
-        return _AuthenticatedSession(
-          access: StoreAccess.owner,
-          isCustomer: false,
-        );
-      }
-    }
-
-    final adminDocByUid = await FirebaseFirestore.instance
-        .collection('admins')
-        .doc(user.uid)
-        .get();
-    if (adminDocByUid.exists) {
-      return _AuthenticatedSession(
-        access: StoreAccess.owner,
-        isCustomer: false,
-      );
-    }
-  } catch (e) {
-    debugPrint('[AuthenticatedScreen] Erro ao consultar coleção admins: $e');
-  }
-
-  // 3. Verifica funcionários ativos em barber_employees
+  // Verifica funcionários ativos em barber_employees
   try {
     final empDoc = await FirebaseFirestore.instance
         .collection('barber_employees')
@@ -117,7 +94,11 @@ Future<_AuthenticatedSession> _loadSession(User user) async {
       }
     }
   } catch (e) {
-    debugPrint('[AuthenticatedScreen] Erro ao consultar barber_employees: $e');
+    if (kDebugMode) {
+      debugPrint(
+        '[AuthenticatedScreen] Erro ao consultar barber_employees: $e',
+      );
+    }
   }
 
   return const _AuthenticatedSession(

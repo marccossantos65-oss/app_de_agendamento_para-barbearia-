@@ -216,7 +216,6 @@ class BarberAppointment {
       'pixQrCode': pixQrCode,
       'pixCopyPaste': pixCopyPaste,
       'paymentExpiresAt': paymentExpiresAt?.toIso8601String(),
-      if (bookingAccessToken != null) 'bookingAccessToken': bookingAccessToken,
       'paymentProviderConfigured': paymentProviderConfigured,
       if (cancelReason != null) 'cancelReason': cancelReason,
       'history': history,

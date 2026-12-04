@@ -1,11 +1,6 @@
-import 'package:flutter/foundation.dart';
-
 /// Configuração de ambiente de desenvolvimento local da Barbearia MVP-v.
 class LocalDevConfig {
   LocalDevConfig._();
-
-  /// Ativa recursos de diagnóstico em modo debug local.
-  static const bool enabled = kDebugMode;
 
   /// Define se os SDKs do Firebase devem se conectar aos emuladores locais.
   /// Desativado por padrão (false) para conectar diretamente ao Firebase de produção (Blaze).

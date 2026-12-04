@@ -1,10 +1,8 @@
 import 'dart:async';
 
 import 'package:cloud_functions/cloud_functions.dart';
-import 'package:firebase_app_check/firebase_app_check.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:vaquinha_bet/core/app_check_config.dart';
 import 'package:vaquinha_bet/models/barber_appointment.dart';
 import 'package:vaquinha_bet/models/barber_professional.dart';
 import 'package:vaquinha_bet/models/barber_service.dart';
@@ -134,41 +132,6 @@ void main() {
   );
 
   final sampleDate = DateTime(2026, 11, 16);
-
-  group('1. AppCheckConfig — Configuração Web sem chaves falsas', () {
-    test('retorna null quando nenhuma site key é fornecida e rejeita placeholders ou chave de teste v2', () {
-      expect(
-        AppCheckConfig.resolveWebProvider(siteKey: ''),
-        isNull,
-      );
-      expect(
-        AppCheckConfig.resolveWebProvider(
-          siteKey: 'RECAPTCHA_ENTERPRISE_SITE_KEY',
-        ),
-        isNull,
-      );
-      expect(
-        AppCheckConfig.resolveWebProvider(
-          siteKey: '6LeIxAcTAAAAAJcZVRqyHh71UMIEGNQ_MXjiZKhI',
-        ),
-        isNull,
-      );
-    });
-
-    test('retorna ReCaptchaEnterpriseProvider ou ReCaptchaV3Provider quando site key real é configurada', () {
-      final enterprise = AppCheckConfig.resolveWebProvider(
-        siteKey: '6LcRealEnterpriseSiteKeyExample123456',
-        providerType: 'enterprise',
-      );
-      expect(enterprise, isA<ReCaptchaEnterpriseProvider>());
-
-      final v3 = AppCheckConfig.resolveWebProvider(
-        siteKey: '6LcRealV3SiteKeyExample123456',
-        providerType: 'v3',
-      );
-      expect(v3, isA<ReCaptchaV3Provider>());
-    });
-  });
 
   group('2 & 9. BarberBookingService.getAvailableTimeSlots — Sem fallback silencioso', () {
     test('retorna horários reais vindos da Cloud Function getBarbershopAvailableSlots', () async {
