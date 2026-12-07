@@ -307,7 +307,7 @@ class ClientConfig {
       storageBucket: 'mvp-v-9f700.firebasestorage.app',
       messagingSenderId: '995164304709',
       measurementId: 'G-GKX303ETNV',
-      webApiKey: 'AIzaSyB_ixyVHqZ8oTJCtmdYX9JDkzC8gIS7vOo',
+      webApiKey: String.fromEnvironment('CLIENT_FIREBASE_WEB_API_KEY'),
       webAppId: '1:995164304709:web:1e3b62e9e32f24e562fa2c',
       androidAppId: '',
       webRecaptchaSiteKey: '',

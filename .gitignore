@@ -48,4 +48,5 @@ functions/lib/
 .env
 .env.*
 !.env.example
+config/clients/*.local.json
 node_modules/
